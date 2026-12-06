@@ -90,3 +90,20 @@ Simulasi EasyPanel pada salinan bersih repo (`git ls-files -co --exclude-standar
 | Root tests | PASS | frontend 14 (3 baru: flag preview, apiRequest tanpa fetch saat preview, tetap fetch saat normal), backend 21, contracts 2 |
 | Temuan & perbaikan | FIXED | meta robots `/tiket` hanya `noindex` (metadata halaman menimpa layout) → `index:false, follow:false` |
 | Build di Railpack/EasyPanel (Linux) | NOT_RUN | tidak ada akses/izin deploy; diverifikasi saat deploy pertama sesuai checklist DEPLOYMENT_GUIDE |
+
+## 2026-12-06 — Claude Code: perbaikan build Linux (`lightningcss.linux-x64-gnu.node`)
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Diagnosis lockfile lama | ROOT CAUSE | `package-lock.json` hanya memuat `lightningcss-win32-x64-msvc`, `@tailwindcss/oxide-win32-x64-msvc`, `@next/swc-win32-x64-msvc`, `@img/sharp-win32-x64`; 0 entri Linux. Tidak ada `.npmrc`. Versi: lightningcss 1.33.0, tailwindcss/@tailwindcss/* 4.3.5, next 16.5.0, sharp 0.35.6 |
+| Upaya 1: `npm install --package-lock-only --os=linux --cpu=x64 --libc=glibc` | NO EFFECT | 0 entri ditambahkan |
+| Upaya 2: hapus entri induk native lalu `--package-lock-only` | REJECTED | lightningcss & @tailwindcss/oxide ikut terhapus dari lockfile |
+| Upaya 3: lockfile dibuat ulang dari salinan bersih tanpa `node_modules` | PASS (dipakai) | +122 paket platform (semua versi = induk); 0 versi aplikasi berubah; hanya `@eslint-community/eslint-utils` root 4.10.1→4.9.1 (dedupe ke versi yang sudah ada, ESLint-only); magic-string/json-schema-traverse/emoji-regex hanya tukar posisi hoisting |
+| Windows `npm ci --include=optional` dengan lockfile baru | PASS | 725 paket; hash lockfile tidak berubah setelah install |
+| Linux WSL (Ubuntu glibc 2.39, Node 24.11.1, npm 11.6.2 = versi EasyPanel) lockfile LAMA | FAIL (reproduksi) | install exit 0 tetapi 5 binary Linux absen; build exit 1 `Cannot find module '../lightningcss.linux-x64-gnu.node'` (390 dtk, Next mencoba fallback SWC) |
+| Linux WSL lockfile BARU: install | PASS | lightningcss-linux-x64-gnu, @tailwindcss/oxide-linux-x64-gnu, @next/swc-linux-x64-gnu, @img/sharp-linux-x64, @img/sharp-libvips-linux-x64 terpasang |
+| Linux WSL lockfile BARU: `npm run build:frontend:preview` tanpa env | PASS | 49,6 dtk, peak RSS 669 MB (`/usr/bin/time`), log `Client Review Mode: ON`, tanpa pesan telemetry |
+| Linux WSL lockfile BARU: `npm run start:frontend` tanpa env | PASS | `0.0.0.0:3005` ready 607 ms; 8 halaman/robots 200 + X-Robots-Tag; `/api/v1/health` 404; badge 1; password input 0; `/_next/image` 200 image/jpeg (sharp Linux berfungsi); log start tidak lagi mencetak mode menyesatkan |
+| Root lint / typecheck | PASS | |
+| Root tests | PASS | frontend 19 (5 baru: tes lockfile native), backend 21, contracts 2 = 42 |
+| Build di Railpack/EasyPanel | NOT_RUN | menunggu deploy owner |

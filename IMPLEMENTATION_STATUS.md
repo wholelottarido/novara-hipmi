@@ -258,3 +258,13 @@ After authorized PostgreSQL 18 installation in Laragon, follow `docs/LOCAL_DATAB
 **Tests:** lihat TESTING_REPORT.md bagian 2026-12-06 frontend-preview (semua PASS kecuali build Railpack sungguhan = NOT_RUN).
 
 **Status:** siap deploy oleh owner; F12-T00 tetap IN_PROGRESS sampai deploy pertama diverifikasi dengan checklist DEPLOYMENT_GUIDE §6.
+
+### 2026-12-06, Claude Code — Perbaikan build EasyPanel: native binary Linux hilang dari lockfile
+
+- Gejala: `next build` di Railpack (Debian glibc, Node 24.11.1, npm 11.6.2) gagal `Cannot find module '../lightningcss.linux-x64-gnu.node'` saat memproses `globals.css`.
+- Root cause: `package-lock.json` hanya merekam binary native win32 (bug npm/cli#4828 saat lockfile dibuat ulang di atas node_modules Windows). Direproduksi di WSL dengan versi Node/npm identik.
+- Perbaikan: lockfile dibuat ulang dari salinan bersih tanpa node_modules (semua binary platform, versi sama dengan induk; tanpa perubahan versi aplikasi); tes regresi `frontend/tests/lockfile-natives.test.ts`; Install Command + `--include=optional`.
+- Env build: pesan telemetry di log Railpack menunjukkan env service tidak sampai ke `next build` → `scripts/build-frontend.mjs` + script `build:frontend:preview` memaksa `NEXT_PUBLIC_PREVIEW_MODE=true` & `NEXT_TELEMETRY_DISABLED=1`; `next.config.ts` mencetak mode hanya pada fase build; `rewrites/headers` dibuat lint-clean.
+- Catatan owner: error Mise sebelumnya diperbaiki manual dengan mengganti binary `mise-2026.1.3` glibc → musl di container EasyPanel (sementara, di luar repo).
+- Tidak diubah: desain, `globals.css`, konfigurasi Tailwind, motion, Turbopack, arsitektur, metode Railpack.
+- Tes: lihat TESTING_REPORT bagian perbaikan build Linux (Linux lama FAIL/reproduksi, Linux baru PASS, Windows PASS, 42 tes).

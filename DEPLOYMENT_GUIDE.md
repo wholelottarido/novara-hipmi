@@ -53,8 +53,8 @@ Pilih **Railpack secara eksplisit** (tanpa memilih, EasyPanel jatuh ke Nixpacks)
 | Field | Nilai |
 |---|---|
 | Build Method | **Railpack** |
-| Install Command | `npm ci --include=dev --workspace @hipmi/contracts --workspace frontend --no-audit --no-fund` |
-| Build Command | `npm run build:frontend` |
+| Install Command | `npm ci --include=dev --include=optional --workspace @hipmi/contracts --workspace frontend --no-audit --no-fund` |
+| Build Command | `npm run build:frontend:preview` |
 | Start Command | `npm run start:frontend` |
 
 Penjelasan:
@@ -62,8 +62,12 @@ Penjelasan:
 - **Install** hanya memasang dependensi workspace `@hipmi/contracts` dan `frontend` (express, prisma, pg, dll. tidak
   ikut), memakai `package-lock.json` root. `--include=dev` wajib karena `NODE_ENV=production` akan melewati
   devDependencies yang dibutuhkan build (TypeScript, Tailwind/PostCSS).
-- **Build** = `npm run build -w @hipmi/contracts && npm run build -w frontend` (contracts dulu, lalu Next.js).
-  Tidak ada build backend, `prisma generate`, migration, seed, atau koneksi database.
+- `--include=optional` memastikan binary native Linux (lightningcss, Tailwind oxide, Next SWC, sharp) ikut terpasang
+  walaupun builder/env menyetel `omit=optional`. Binary itu **harus** tercatat di `package-lock.json` (lihat Root cause).
+- **Build** = `node scripts/build-frontend.mjs --preview`: memaksa `NEXT_PUBLIC_PREVIEW_MODE=true` dan
+  `NEXT_TELEMETRY_DISABLED=1` di dalam perintah build, lalu build `@hipmi/contracts` → frontend. Tidak bergantung pada
+  penerusan env oleh Railpack. Tidak ada build backend, `prisma generate`, migration, seed, atau koneksi database.
+  Log build wajib memuat `[build-frontend] Client Review Mode: ON` dan `[next.config] Client Review Mode: ON (baked into this build)`.
 - **Start** = `next start -H 0.0.0.0` dari workspace frontend; port dibaca dari env `PORT`.
 
 ### 4. Environment
@@ -81,11 +85,11 @@ RAILPACK_NODE_VERSION=24.11.1
 
 | Variabel | Fungsi |
 |---|---|
-| `NEXT_PUBLIC_PREVIEW_MODE=true` | Client Review Mode. **Dibaca saat build**: mengubahnya wajib diikuti Deploy ulang (rebuild). |
+| `NEXT_PUBLIC_PREVIEW_MODE=true` | Client Review Mode (cadangan; Build Command `build:frontend:preview` sudah memaksanya ON). Dibaca saat build: perubahan wajib Deploy ulang. |
 | `NODE_ENV=production` | Build dan runtime produksi Next.js. |
 | `PORT=3000` | Port proses di dalam container; harus sama dengan target port domain. |
 | `NEXT_TELEMETRY_DISABLED=1` | Matikan telemetri Next.js. |
-| `NODE_OPTIONS=--max-old-space-size=1536` | Batasi heap Node agar build tidak menghabiskan RAM VPS 2 GB. |
+| `NODE_OPTIONS=--max-old-space-size=1536` | Batasi heap Node agar build tidak menghabiskan RAM VPS 2 GB (bila env diteruskan ke build). |
 | `RAILPACK_NODE_VERSION=24.11.1` | Kunci Node 24 (sesuai `.nvmrc` dan `engines`). |
 
 **Jangan** menambahkan `DATABASE_URL`, `SESSION_SECRET`, `BACKEND_INTERNAL_URL`, atau kredensial apa pun ke service ini.
@@ -111,7 +115,7 @@ Tab **Domains**:
 ### 6. Deploy dan verifikasi setelah deploy
 
 1. **Save** pada Source, Build, Environment (menyimpan builder tidak otomatis deploy), lalu **Deploy**.
-2. Di log build pastikan: Node `v24.x`, install hanya 2 workspace, `✓ Compiled successfully`, daftar route tampil.
+2. Di log build pastikan: Node `v24.11.1`, `[build-frontend] Client Review Mode: ON`, `[next.config] Client Review Mode: ON (baked into this build)`, `✓ Compiled successfully`, daftar route tampil, dan **tidak** ada pesan telemetry.
 3. Di log runtime pastikan: `Network: http://0.0.0.0:3000` dan `✓ Ready`.
 4. Buka domain dan cek:
    - [ ] Badge **PREVIEW** muncul di pojok kanan bawah. **Jika badge tidak muncul, preview flag tidak masuk ke build:
@@ -126,6 +130,40 @@ Rollback: Deployments → pilih deployment sebelumnya / redeploy commit sebelumn
 
 ---
 
+## Insiden build 2026-12-06: `Cannot find module '../lightningcss.linux-x64-gnu.node'`
+
+**Gejala (EasyPanel, Railpack 0.17.1, Debian Trixie glibc, Node 24.11.1, npm 11.6.2):** Railpack, Mise, Node, npm ci dan
+build contracts lulus; `next build` (Turbopack) gagal saat memproses `globals.css` lewat `@tailwindcss/postcss` →
+`@tailwindcss/node` → `lightningcss`.
+
+**Root cause (terbukti):** `package-lock.json` hanya mencatat binary native **Windows** (`lightningcss-win32-x64-msvc`,
+`@tailwindcss/oxide-win32-x64-msvc`, `@next/swc-win32-x64-msvc`, `@img/sharp-win32-x64`) dan tidak satu pun varian Linux.
+Lockfile itu dibuat ulang di Windows di atas `node_modules` yang sudah ada — bug npm yang dikenal (npm/cli#4828) membuat
+npm hanya merekam optional dependency platform lokal. `npm ci` memasang persis isi lockfile, sehingga di Linux binary
+`lightningcss.linux-x64-gnu.node` tidak pernah ada. Direproduksi di WSL Ubuntu (Node 24.11.1, npm 11.6.2): lockfile lama →
+error identik; lockfile baru → build sukses.
+
+**Perbaikan:** lockfile dibuat ulang dari salinan bersih tanpa `node_modules` (`npm install --package-lock-only`). Semua
+binary platform kini tercatat pada versi yang sama dengan paket induknya; **tidak ada versi dependency aplikasi yang berubah**
+(lihat TESTING_REPORT). Tes `frontend/tests/lockfile-natives.test.ts` gagal bila binary Linux/Windows hilang lagi.
+Tidak ada perubahan `optionalDependencies`, desain, `globals.css`, konfigurasi Tailwind, atau Turbopack.
+
+**Aturan ke depan:** jangan membuat ulang `package-lock.json` di atas `node_modules`. Untuk menambah/mengubah dependency,
+jalankan `npm install <pkg>` lalu `npm run test:run -w frontend` (tes lockfile). Bila gagal, buat ulang lockfile dari
+salinan bersih tanpa `node_modules`.
+
+**Env tidak sampai ke build:** log build masih menampilkan pesan telemetry Next.js walau `NEXT_TELEMETRY_DISABLED=1`
+diset — tanda env service tidak terlihat oleh `next build` di Railpack. Karena itu flag preview dan telemetry kini diset
+di dalam Build Command (`build:frontend:preview`). `NODE_OPTIONS` juga mungkin tidak diterapkan saat build; puncak RAM build
+terukur ±0,65–0,76 GB di Linux tanpa batas heap.
+
+## Catatan sementara: Mise di container EasyPanel
+
+Sebelum insiden di atas, langkah Mise sempat gagal dan **diperbaiki manual oleh owner** dengan mengganti binary
+`mise-2026.1.3` berbasis glibc menjadi **varian musl** di dalam container/builder EasyPanel. Ini perbaikan **sementara**
+di sisi server (bukan di repository): bisa hilang saat builder/Railpack di-update atau container dibuat ulang. Jika Mise
+gagal lagi, ulangi langkah tersebut atau perbarui versi Railpack/EasyPanel, lalu catat hasilnya di dokumen ini.
+
 ## Troubleshooting
 
 | Gejala | Penyebab umum | Tindakan |
@@ -134,27 +172,29 @@ Rollback: Deployments → pilih deployment sebelumnya / redeploy commit sebelumn
 | `npm ci` gagal: lockfile tidak sinkron | `package-lock.json` tidak ikut commit / berbeda | Jalankan `npm install` lokal, commit `package-lock.json` root, push, deploy ulang. |
 | npm gagal menemukan workspace `frontend` / `@hipmi/contracts` | Build Path bukan `/` (build berjalan di subfolder) | Set Build Path `/`. |
 | `next: not found` / `Cannot find module '@hipmi/contracts'` | Install tidak memasang workspace frontend/contracts atau build contracts terlewat | Pakai Install Command dan Build Command persis seperti di atas. |
-| Build memakai Node 18/20/22 | Versi tidak terbaca | Pastikan env `RAILPACK_NODE_VERSION=24.11.1`; periksa baris versi Node di log build. |
+| Build memakai Node 18/20/22 | Versi tidak terbaca | Pastikan env `RAILPACK_NODE_VERSION=24.11.1`; `.nvmrc` (24.11.1) menjadi cadangan; periksa baris versi Node di log build. |
+| `Cannot find module '../lightningcss.linux-x64-gnu.node'` (atau `@next/swc-linux-x64-gnu`, `sharp`) | Lockfile kehilangan binary Linux | Lihat Insiden 2026-12-06; pastikan tes lockfile lulus dan `package-lock.json` terbaru ter-push. |
+| Log build tidak memuat `Client Review Mode: ON` | Build Command bukan `build:frontend:preview` | Ubah Build Command, Deploy ulang. |
 | Gagal mengunduh Google Fonts saat build | `next/font/google` mengunduh font saat build | Pastikan VPS punya akses keluar ke `fonts.googleapis.com` dan `fonts.gstatic.com`, lalu deploy ulang. |
 | `502 Bad Gateway` / service unavailable | Target port domain ≠ `PORT`, atau proses belum siap | Samakan port 3000 di Domains dan env; cek log runtime ada `0.0.0.0:3000`. |
-| Badge PREVIEW tidak muncul | `NEXT_PUBLIC_PREVIEW_MODE` tidak tersedia saat build | Periksa env, **Deploy ulang** (bukan hanya restart). |
+| Badge PREVIEW tidak muncul | Build bukan mode preview | Pastikan Build Command `npm run build:frontend:preview` dan log memuat `Client Review Mode: ON`; **Deploy ulang**. |
 | Gambar lambat pertama kali | Optimasi gambar Next.js (sharp) dibuat on-demand lalu di-cache | Normal untuk akses pertama; cache tidak persisten antar deploy. |
 
 Peringatan build yang aman diabaikan: `npm warn install-scripts ... esbuild` (esbuild hanya dipakai tooling tes, bukan build Next.js).
 
 ---
 
-## Hasil uji lokal konfigurasi ini (2026-12-06)
+## Hasil uji konfigurasi ini (2026-12-06)
 
-Disimulasikan pada salinan bersih repo (hanya file ter-track Git, tanpa `.env`/`node_modules`) dengan perintah
-install/build/start yang sama persis. Lihat `TESTING_REPORT.md`.
+Detail di `TESTING_REPORT.md`.
 
-- Install workspace-scoped: sukses, 95 dtk, dependensi backend tidak terpasang.
-- Build: sukses, 41 dtk, puncak RAM proses node ±686 MB (diukur di Windows; Linux dapat berbeda).
-- Start: `next start -H 0.0.0.0` mendengarkan `0.0.0.0:$PORT`, siap < 1 dtk.
-- **Belum diverifikasi**: build sungguhan di Railpack/EasyPanel (Linux) — hanya dapat dibuktikan saat deploy pertama.
+| Lingkungan | Lockfile | Install | Build | Start/halaman |
+|---|---|---|---|---|
+| Linux WSL Ubuntu (glibc 2.39), Node 24.11.1, npm 11.6.2 | **lama** | lulus, tetapi 5 binary Linux **tidak terpasang** | **GAGAL**: `Cannot find module '../lightningcss.linux-x64-gnu.node'` (identik EasyPanel) | — |
+| Linux WSL, sama | **baru** | lulus, 5 binary Linux terpasang | lulus 50 dtk, puncak RSS 669 MB, `Client Review Mode: ON` tanpa env | 0.0.0.0, 9 rute OK, noindex, `/api` 404, badge ada, admin tanpa form, `/_next/image` (sharp) 200 |
+| Windows, Node 24.7.0, npm 11.21.0 | baru | `npm ci` lulus, lockfile tidak berubah | lulus | dev & preview lulus |
 
----
+**Belum diverifikasi:** build di Railpack/EasyPanel sungguhan — dibuktikan pada deploy berikutnya dengan checklist §6.
 
 ## Tahap berikutnya (belum diizinkan)
 

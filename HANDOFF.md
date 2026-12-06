@@ -4,7 +4,7 @@
 - **Last agent:** Claude Code
 - **Branch:** `main`; commit awal disiapkan untuk remote `origin` https://github.com/wholelottarido/novara-hipmi.git (2026-12-06)
 - **Current phase:** Fondasi Fase 1–4 selesai; siap masuk Fase 5 (registrasi)
-- **Status:** IN_PROGRESS; frontend-preview SIAP DEPLOY (diuji di salinan bersih), menunggu owner men-deploy di EasyPanel
+- **Status:** IN_PROGRESS; build EasyPanel gagal karena lockfile tanpa binary Linux → DIPERBAIKI & diuji di Linux (WSL); menunggu commit/push + deploy ulang owner
 
 ## Completed and verified
 
@@ -45,13 +45,21 @@
 - `NEXT_PUBLIC_PREVIEW_MODE` dibaca saat build: ubah = Deploy ulang. Badge PREVIEW wajib muncul setelah deploy.
 - Belum terbukti di Railpack Linux; agen tidak boleh deploy/mengubah EasyPanel tanpa izin.
 
+## Perbaikan build Linux (2026-12-06)
+
+- Root cause `lightningcss.linux-x64-gnu.node`: lockfile hanya berisi binary win32. Lockfile dibuat ulang dari salinan bersih (tanpa perubahan versi aplikasi); tes `frontend/tests/lockfile-natives.test.ts` menjaga regresi. **Jangan** regenerasi lockfile di atas node_modules.
+- EasyPanel: Install `npm ci --include=dev --include=optional --workspace @hipmi/contracts --workspace frontend --no-audit --no-fund`; Build `npm run build:frontend:preview`; Start `npm run start:frontend`.
+- Env service tidak sampai ke `next build` di Railpack (pesan telemetry tetap muncul) → flag preview dipaksa di Build Command.
+- Mise: owner mengganti binary `mise-2026.1.3` glibc → musl di container EasyPanel (perbaikan sementara, di luar repo).
+- WSL Ubuntu punya Node 24.11.1 di `~/.local/node-v24.11.1-linux-x64` untuk uji Linux tanpa Docker (skrip uji ada di riwayat sesi; salinan uji di `~/hipmi-old`, `~/hipmi-new`).
+
 ## Temuan database sebelum backend F05
 
 Migration `init` belum punya CHECK constraint / unique index parsial: benefit sekali ambil, satu PaymentAttempt aktif per registrasi, satu PaymentProof PENDING per attempt, angka non-negatif, BenefitRedemption harus registrasi XOR tamu. Kerjakan migration tambahan + tes DB terlebih dahulu.
 
 ## Exact next steps
 
-1. (Owner) Deploy `frontend-preview` sesuai DEPLOYMENT_GUIDE §1–6 dan laporkan log bila gagal.
+1. (Owner) Commit + push perbaikan lockfile, ubah Install/Build Command di EasyPanel (DEPLOYMENT_GUIDE §3), Deploy ulang, cek log `Client Review Mode: ON` dan badge PREVIEW.
 2. Migration constraint database (lihat temuan di atas) + integration test di `hipmi_padel_test`.
 2. F05-T01: endpoint publik event terpublikasi (`GET /api/v1/events/current`) + landing membaca harga/kuota/tanggal dari DB (tetap "menunggu konfirmasi" saat DRAFT).
 3. F05-T02/T03: formulir Tournament/Fun Match + reservasi kuota transaksional.
