@@ -50,6 +50,7 @@
 - Root cause `lightningcss.linux-x64-gnu.node`: lockfile hanya berisi binary win32. Lockfile dibuat ulang dari salinan bersih (tanpa perubahan versi aplikasi); tes `frontend/tests/lockfile-natives.test.ts` menjaga regresi. **Jangan** regenerasi lockfile di atas node_modules.
 - EasyPanel: Install `npm ci --include=dev --include=optional --libc=glibc --workspace @hipmi/contracts --workspace frontend --no-audit --no-fund`; Build `npm run build:frontend:preview`; Start `npm run start:frontend`.
 - Deploy ulang kedua masih gagal karena npm di builder tidak bisa mendeteksi libc dari `/usr/bin/ldd` → paket glibc dilewati diam-diam. `--libc=glibc` memperbaikinya (direproduksi & diverifikasi di WSL). Baca baris `[native-preflight]` di log build untuk diagnosis.
+- Deploy ke-3: semua binary terpasang, tetapi worker PostCSS Turbopack gagal memuat `lightningcss.linux-x64-gnu.node` (error dlopen asli tertelan → "Cannot find module"). Instrumentasi `scripts/native-debug.cjs` (preload via NODE_OPTIONS oleh `build-frontend.mjs`) mencetak error asli + memori. Penyebab final PENDING sampai log deploy berikutnya.
 - Env service tidak sampai ke `next build` di Railpack (pesan telemetry tetap muncul) → flag preview dipaksa di Build Command.
 - Mise: owner mengganti binary `mise-2026.1.3` glibc → musl di container EasyPanel (perbaikan sementara, di luar repo).
 - WSL Ubuntu punya Node 24.11.1 di `~/.local/node-v24.11.1-linux-x64` untuk uji Linux tanpa Docker (skrip uji ada di riwayat sesi; salinan uji di `~/hipmi-old`, `~/hipmi-new`).
@@ -60,7 +61,7 @@ Migration `init` belum punya CHECK constraint / unique index parsial: benefit se
 
 ## Exact next steps
 
-1. (Owner) Commit + push, ubah Install Command (tambah `--libc=glibc`) di EasyPanel, Deploy ulang; cek log `[native-preflight]` semua `ok`, `Client Review Mode: ON`, lalu badge PREVIEW.
+1. (Owner) Commit + push `scripts/` + dokumen, Deploy ulang tanpa mengubah perintah EasyPanel, kirim semua baris `[native-preflight]` dan `[native-debug]` dari log build.
 2. Migration constraint database (lihat temuan di atas) + integration test di `hipmi_padel_test`.
 2. F05-T01: endpoint publik event terpublikasi (`GET /api/v1/events/current`) + landing membaca harga/kuota/tanggal dari DB (tetap "menunggu konfirmasi" saat DRAFT).
 3. F05-T02/T03: formulir Tournament/Fun Match + reservasi kuota transaksional.

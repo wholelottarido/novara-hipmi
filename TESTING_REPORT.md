@@ -120,3 +120,17 @@ Simulasi EasyPanel pada salinan bersih repo (`git ls-files -co --exclude-standar
 | Simulasi pipeline lengkap, Install Command + `--libc=glibc` | PASS | 5 binary ok; build exit 0 (`NPM_CONFIG_PRODUCTION=true`, `NODE_ENV=production` meniru Railpack), peak RSS 643 MB, 341 dtk di namespace; start: `/` 200, `/admin/login` 200, `/api/v1/health` 404, badge 1, `/_next/image` 200 |
 | Root lint / typecheck / tests (Windows) | PASS | 42 tes |
 | Build di Railpack/EasyPanel | NOT_RUN | menunggu deploy owner |
+
+### Lanjutan 2026-12-06 — deploy ke-3: preflight ok, lightningcss tetap gagal
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Log owner | DIAGNOSED | preflight: semua binary ada, glibc 2.41, ldd glibc; `next build` worker PostCSS tetap "Cannot find module" |
+| Loader lightningcss | FINDING | error dlopen ditelan oleh fallback `require('../lightningcss.<plat>.node')` → pesan "Cannot find module" menyesatkan |
+| Simulasi `.node` rusak (WSL, user namespace) | CONFIRMED | lightningcss: "Cannot find module"; hook `native-debug`: "file too short" + snapshot memori |
+| Simulasi `libgcc_s.so.1` rusak | EXCLUDED | Node sendiri gagal start ("error while loading shared libraries"), jadi tidak mungkin di container yang Node-nya berjalan |
+| Kebutuhan glibc binary | EXCLUDED | `objdump`: maks GLIBC_2.14; deps libgcc_s/librt/libpthread/libm/libdl/libc |
+| Preflight baru (WSL normal) | PASS | memuat 3 binary wajib di proses & via PATH node; mencetak memori/overcommit/cgroup |
+| Build penuh dengan hook (WSL) | PASS | exit 0, 27,7 dtk, peak RSS 666 MB; hook aktif di 14 proses termasuk worker `transforms_postcss` Turbopack |
+| Windows lint / typecheck / tes frontend | PASS | 19 tes frontend |
+| Penyebab final di EasyPanel | PENDING | butuh baris `[native-preflight]`/`[native-debug]` dari deploy berikutnya |

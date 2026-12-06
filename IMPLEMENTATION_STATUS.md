@@ -275,3 +275,11 @@ After authorized PostgreSQL 18 installation in Laragon, follow `docs/LOCAL_DATAB
 - Root cause: npm 11.6.2 menentukan glibc/musl dari isi `/usr/bin/ldd`; di image builder EasyPanel yang dimodifikasi (Mise musl) hasilnya tidak dikenali sehingga semua paket `libc:["glibc"]` dilewati tanpa error. Direproduksi di WSL dengan `ldd` stub via user namespace.
 - Perbaikan: Install Command + `--libc=glibc` (terbukti); `scripts/native-preflight.mjs` dipanggil `build-frontend.mjs` untuk diagnosis (libc runtime, `/usr/bin/ldd`, daftar binary) dan fail-fast dengan petunjuk.
 - Tidak ada perubahan dependency/lockfile tambahan, desain, Tailwind, Turbopack, maupun metode Railpack.
+
+### 2026-12-06, Claude Code — Deploy ke-3: binary ada tetapi gagal dimuat di worker Turbopack
+
+- Preflight owner menunjukkan semua binary terpasang; kegagalan terjadi saat worker PostCSS Turbopack memuat `.node`. Pesan "Cannot find module" adalah fallback lightningcss yang menelan error dlopen asli.
+- Disingkirkan (dengan bukti): paket tidak terpasang, libgcc hilang, versi glibc. Tersisa: dlopen gagal di worker (dugaan tekanan memori VPS 2 GB) atau lingkungan worker berbeda.
+- Instrumentasi: preflight memuat binary + mencetak memori/swap/overcommit/cgroup; `scripts/native-debug.cjs` dipreload ke semua proses `next build` untuk mencetak error dlopen asli. Terverifikasi di WSL (14 proses, build lulus).
+- Tidak ada perubahan dependency, lockfile, desain, Tailwind, Turbopack, atau metode Railpack. Install/Build/Start Command EasyPanel **tidak berubah**.
+- Next: owner deploy ulang dan kirim baris `[native-preflight]` + `[native-debug]`.

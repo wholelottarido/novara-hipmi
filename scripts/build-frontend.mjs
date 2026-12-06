@@ -11,6 +11,7 @@
  * build command makes the preview build independent of how the builder injects env vars.
  */
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { nativePreflight } from "./native-preflight.mjs";
 
 const preview = process.argv.includes("--preview");
@@ -24,6 +25,14 @@ const mode = env.NEXT_PUBLIC_PREVIEW_MODE === "true" ? "ON" : "OFF";
 console.log(`[build-frontend] Client Review Mode: ${mode} | telemetry disabled | node ${process.version}`);
 
 if (!nativePreflight()) process.exit(1);
+
+// Linux builds: preload a dlopen logger into every Node process of `next build` (Turbopack workers
+// inherit NODE_OPTIONS), so a native addon failure shows its real cause in the deploy log.
+if (process.platform === "linux") {
+  const hook = fileURLToPath(new URL("./native-debug.cjs", import.meta.url));
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --require ${hook}`.trim();
+  console.log(`[build-frontend] NODE_OPTIONS=${env.NODE_OPTIONS}`);
+}
 
 // Run npm through the same npm CLI that invoked this script (works on Linux and Windows without a shell).
 const npmCli = process.env.npm_execpath;

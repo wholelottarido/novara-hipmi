@@ -180,6 +180,33 @@ terpasang dan berjalan. Lihat TESTING_REPORT.
 **Perbaikan:** Install Command + `--libc=glibc`; `scripts/native-preflight.mjs` dipanggil oleh `build:frontend` untuk
 diagnosis dan fail-fast.
 
+### Insiden lanjutan #2 (deploy ulang ke-3, 2026-12-06): binary terpasang, tetapi gagal dimuat di worker Turbopack
+
+**Bukti dari log:** `[native-preflight]` semua `ok` (glibc 2.41, `/usr/bin/ldd` glibc), namun `next build` tetap
+`Cannot find module '../lightningcss.linux-x64-gnu.node'`.
+
+**Fakta penting:** `lightningcss/node/index.js` mencoba `require('lightningcss-linux-x64-gnu')`; bila **memuat** file `.node`
+gagal (dlopen), error aslinya ditelan dan diganti `require('../lightningcss.linux-x64-gnu.node')` → pesan "Cannot find
+module". Jadi pesan ini **tidak** berarti paket tidak ada. Dibuktikan di WSL: `.node` rusak → lightningcss melaporkan
+"Cannot find module", padahal error asli "file too short".
+
+**Hipotesis yang sudah disingkirkan:** paket tidak terpasang (preflight ok); `libgcc_s.so.1` hilang (Node sendiri tidak
+bisa start tanpanya); kebutuhan glibc (binary hanya butuh GLIBC_2.14, container 2.41).
+
+**Hipotesis tersisa:** dlopen gagal di worker PostCSS Turbopack saat build sedang memakan RAM (VPS 2 GB dipakai bersama
+PostgreSQL/EasyPanel/Traefik), atau lingkungan worker berbeda.
+
+**Instrumentasi (tanpa mengubah perilaku):**
+- `scripts/native-preflight.mjs` kini benar-benar memuat setiap binary (di proses build dan lewat `node` di PATH) serta
+  mencetak memori, swap, overcommit, cgroup, dan `NODE_OPTIONS`.
+- `scripts/native-debug.cjs` dipreload ke semua proses Node `next build` (termasuk worker Turbopack) via
+  `NODE_OPTIONS=--require`; bila dlopen gagal ia mencetak `[native-debug] dlopen FAILED ... error: <pesan asli> memory: ...`.
+  Terverifikasi termuat di 14 proses termasuk `pool_entry-[turbopack-node]_transforms_postcss_ts…`, build tetap lulus.
+
+**Yang perlu dikirim dari log deploy berikutnya:** semua baris `[native-preflight]` dan `[native-debug]`.
+Tindakan lanjutan tergantung pesan aslinya (mis. `Cannot allocate memory` → jalankan build saat RAM longgar / tambah swap
+dengan izin; perbedaan path/libc Node → sesuaikan versi Node/Mise).
+
 ## Catatan sementara: Mise di container EasyPanel
 
 Sebelum insiden di atas, langkah Mise sempat gagal dan **diperbaiki manual oleh owner** dengan mengganti binary
