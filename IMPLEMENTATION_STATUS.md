@@ -268,3 +268,10 @@ After authorized PostgreSQL 18 installation in Laragon, follow `docs/LOCAL_DATAB
 - Catatan owner: error Mise sebelumnya diperbaiki manual dengan mengganti binary `mise-2026.1.3` glibc → musl di container EasyPanel (sementara, di luar repo).
 - Tidak diubah: desain, `globals.css`, konfigurasi Tailwind, motion, Turbopack, arsitektur, metode Railpack.
 - Tes: lihat TESTING_REPORT bagian perbaikan build Linux (Linux lama FAIL/reproduksi, Linux baru PASS, Windows PASS, 42 tes).
+
+### 2026-12-06, Claude Code — Deploy ulang gagal lagi: npm gagal mendeteksi libc di builder
+
+- Log owner: lockfile baru & mode preview sudah berlaku, tetapi `lightningcss-linux-x64-gnu` tetap tidak terpasang.
+- Root cause: npm 11.6.2 menentukan glibc/musl dari isi `/usr/bin/ldd`; di image builder EasyPanel yang dimodifikasi (Mise musl) hasilnya tidak dikenali sehingga semua paket `libc:["glibc"]` dilewati tanpa error. Direproduksi di WSL dengan `ldd` stub via user namespace.
+- Perbaikan: Install Command + `--libc=glibc` (terbukti); `scripts/native-preflight.mjs` dipanggil `build-frontend.mjs` untuk diagnosis (libc runtime, `/usr/bin/ldd`, daftar binary) dan fail-fast dengan petunjuk.
+- Tidak ada perubahan dependency/lockfile tambahan, desain, Tailwind, Turbopack, maupun metode Railpack.

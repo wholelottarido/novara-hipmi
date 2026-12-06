@@ -11,6 +11,7 @@
  * build command makes the preview build independent of how the builder injects env vars.
  */
 import { spawnSync } from "node:child_process";
+import { nativePreflight } from "./native-preflight.mjs";
 
 const preview = process.argv.includes("--preview");
 const env = {
@@ -21,6 +22,8 @@ const env = {
 
 const mode = env.NEXT_PUBLIC_PREVIEW_MODE === "true" ? "ON" : "OFF";
 console.log(`[build-frontend] Client Review Mode: ${mode} | telemetry disabled | node ${process.version}`);
+
+if (!nativePreflight()) process.exit(1);
 
 // Run npm through the same npm CLI that invoked this script (works on Linux and Windows without a shell).
 const npmCli = process.env.npm_execpath;

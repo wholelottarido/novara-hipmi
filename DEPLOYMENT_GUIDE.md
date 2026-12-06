@@ -53,7 +53,7 @@ Pilih **Railpack secara eksplisit** (tanpa memilih, EasyPanel jatuh ke Nixpacks)
 | Field | Nilai |
 |---|---|
 | Build Method | **Railpack** |
-| Install Command | `npm ci --include=dev --include=optional --workspace @hipmi/contracts --workspace frontend --no-audit --no-fund` |
+| Install Command | `npm ci --include=dev --include=optional --libc=glibc --workspace @hipmi/contracts --workspace frontend --no-audit --no-fund` |
 | Build Command | `npm run build:frontend:preview` |
 | Start Command | `npm run start:frontend` |
 
@@ -64,6 +64,11 @@ Penjelasan:
   devDependencies yang dibutuhkan build (TypeScript, Tailwind/PostCSS).
 - `--include=optional` memastikan binary native Linux (lightningcss, Tailwind oxide, Next SWC, sharp) ikut terpasang
   walaupun builder/env menyetel `omit=optional`. Binary itu **harus** tercatat di `package-lock.json` (lihat Root cause).
+- `--libc=glibc` memberi tahu npm secara eksplisit bahwa image builder memakai glibc (Debian Trixie). Tanpa flag ini npm
+  menebak libc dari isi `/usr/bin/ldd`; bila tebakan gagal, semua paket `libc: ["glibc"]` dilewati **tanpa error**
+  (lihat Insiden lanjutan). Jangan pakai flag ini bila image builder berbasis musl/Alpine.
+- Build diawali `[native-preflight]` yang mencetak libc runtime, hasil baca `/usr/bin/ldd`, dan binary native yang
+  terpasang; build berhenti cepat dengan petunjuk bila binary wajib tidak ada.
 - **Build** = `node scripts/build-frontend.mjs --preview`: memaksa `NEXT_PUBLIC_PREVIEW_MODE=true` dan
   `NEXT_TELEMETRY_DISABLED=1` di dalam perintah build, lalu build `@hipmi/contracts` → frontend. Tidak bergantung pada
   penerusan env oleh Railpack. Tidak ada build backend, `prisma generate`, migration, seed, atau koneksi database.
@@ -157,6 +162,24 @@ diset — tanda env service tidak terlihat oleh `next build` di Railpack. Karena
 di dalam Build Command (`build:frontend:preview`). `NODE_OPTIONS` juga mungkin tidak diterapkan saat build; puncak RAM build
 terukur ±0,65–0,76 GB di Linux tanpa batas heap.
 
+### Insiden lanjutan (deploy ulang 2026-12-06): lockfile sudah benar, binary tetap tidak terpasang
+
+**Bukti dari log:** build memakai lockfile baru (`/app/node_modules/next` ter-hoist), `Client Review Mode: ON`, tanpa pesan
+telemetry — tetapi tetap `Cannot find module '../lightningcss.linux-x64-gnu.node'`.
+
+**Akar masalah:** npm 11.6.2 menentukan libc dari isi `/usr/bin/ldd` (mengandung `GNU C Library` → glibc, `musl` → musl),
+baru jatuh ke laporan runtime Node bila file itu tidak ada. Bila isinya tidak dikenali, `libc` dianggap tidak diketahui dan
+setiap paket bertanda `libc: ["glibc"]` dilewati diam-diam (`npm-install-checks`: `if (target.libc && !libc) libcOk = false`).
+Lightningcss saat runtime tetap memilih varian `gnu` → error yang sama. Lingkungan builder EasyPanel yang dimodifikasi
+(Mise varian musl) membuat deteksi ini tidak dapat diandalkan.
+
+**Reproduksi (WSL, Node 24.11.1, npm 11.6.2, `/usr/bin/ldd` diganti stub tak dikenal via user namespace, tanpa root):**
+tanpa flag → 0 varian lightningcss terpasang, `require` gagal dengan pesan identik; `--libc=glibc` → `lightningcss-linux-x64-gnu`
+terpasang dan berjalan. Lihat TESTING_REPORT.
+
+**Perbaikan:** Install Command + `--libc=glibc`; `scripts/native-preflight.mjs` dipanggil oleh `build:frontend` untuk
+diagnosis dan fail-fast.
+
 ## Catatan sementara: Mise di container EasyPanel
 
 Sebelum insiden di atas, langkah Mise sempat gagal dan **diperbaiki manual oleh owner** dengan mengganti binary
@@ -173,7 +196,7 @@ gagal lagi, ulangi langkah tersebut atau perbarui versi Railpack/EasyPanel, lalu
 | npm gagal menemukan workspace `frontend` / `@hipmi/contracts` | Build Path bukan `/` (build berjalan di subfolder) | Set Build Path `/`. |
 | `next: not found` / `Cannot find module '@hipmi/contracts'` | Install tidak memasang workspace frontend/contracts atau build contracts terlewat | Pakai Install Command dan Build Command persis seperti di atas. |
 | Build memakai Node 18/20/22 | Versi tidak terbaca | Pastikan env `RAILPACK_NODE_VERSION=24.11.1`; `.nvmrc` (24.11.1) menjadi cadangan; periksa baris versi Node di log build. |
-| `Cannot find module '../lightningcss.linux-x64-gnu.node'` (atau `@next/swc-linux-x64-gnu`, `sharp`) | Lockfile kehilangan binary Linux | Lihat Insiden 2026-12-06; pastikan tes lockfile lulus dan `package-lock.json` terbaru ter-push. |
+| `Cannot find module '../lightningcss.linux-x64-gnu.node'` (atau `@next/swc-linux-x64-gnu`, `sharp`) | (1) Lockfile kehilangan binary Linux, atau (2) npm tidak bisa mendeteksi libc image | (1) pastikan tes lockfile lulus dan lockfile terbaru ter-push; (2) pastikan Install Command memuat `--libc=glibc`. Baca baris `[native-preflight]` di log build. |
 | Log build tidak memuat `Client Review Mode: ON` | Build Command bukan `build:frontend:preview` | Ubah Build Command, Deploy ulang. |
 | Gagal mengunduh Google Fonts saat build | `next/font/google` mengunduh font saat build | Pastikan VPS punya akses keluar ke `fonts.googleapis.com` dan `fonts.gstatic.com`, lalu deploy ulang. |
 | `502 Bad Gateway` / service unavailable | Target port domain ≠ `PORT`, atau proses belum siap | Samakan port 3000 di Domains dan env; cek log runtime ada `0.0.0.0:3000`. |
@@ -193,6 +216,8 @@ Detail di `TESTING_REPORT.md`.
 | Linux WSL Ubuntu (glibc 2.39), Node 24.11.1, npm 11.6.2 | **lama** | lulus, tetapi 5 binary Linux **tidak terpasang** | **GAGAL**: `Cannot find module '../lightningcss.linux-x64-gnu.node'` (identik EasyPanel) | — |
 | Linux WSL, sama | **baru** | lulus, 5 binary Linux terpasang | lulus 50 dtk, puncak RSS 669 MB, `Client Review Mode: ON` tanpa env | 0.0.0.0, 9 rute OK, noindex, `/api` 404, badge ada, admin tanpa form, `/_next/image` (sharp) 200 |
 | Windows, Node 24.7.0, npm 11.21.0 | baru | `npm ci` lulus, lockfile tidak berubah | lulus | dev & preview lulus |
+| Linux WSL, `/usr/bin/ldd` tak dikenal (meniru builder EasyPanel), tanpa `--libc` | baru | lulus, 5 binary **tidak terpasang** | preflight gagal cepat (identik dengan log EasyPanel bila tanpa preflight) | — |
+| Linux WSL, `/usr/bin/ldd` tak dikenal, **dengan `--libc=glibc`** | baru | lulus, 5 binary terpasang | lulus, peak RSS 643 MB | `/` 200, admin preview, `/api` 404, badge, sharp 200 |
 
 **Belum diverifikasi:** build di Railpack/EasyPanel sungguhan — dibuktikan pada deploy berikutnya dengan checklist §6.
 

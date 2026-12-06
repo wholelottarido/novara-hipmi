@@ -107,3 +107,16 @@ Simulasi EasyPanel pada salinan bersih repo (`git ls-files -co --exclude-standar
 | Root lint / typecheck | PASS | |
 | Root tests | PASS | frontend 19 (5 baru: tes lockfile native), backend 21, contracts 2 = 42 |
 | Build di Railpack/EasyPanel | NOT_RUN | menunggu deploy owner |
+
+### Lanjutan 2026-12-06 — deploy ulang masih gagal: deteksi libc npm
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Analisis log EasyPanel | DIAGNOSED | lockfile baru dipakai (`/app/node_modules/next`), `Client Review Mode: ON`, tanpa pesan telemetry, tetapi binary gnu tetap absen |
+| Kode npm 11.6.2 `npm-install-checks/lib/current-env.js` | ROOT CAUSE | libc dibaca dari isi `/usr/bin/ldd` lebih dulu; isi tak dikenal → `null` → paket `libc:["glibc"]` dilewati (`if (target.libc && !libc) libcOk = false`) |
+| `--libc` dihormati npm 11.6.2 (WSL) | PASS | default/glibc → `lightningcss-linux-x64-gnu`; `--libc=musl` → varian musl |
+| Simulasi `/usr/bin/ldd` tak dikenal (user namespace, tanpa root) — lightningcss saja | REPRO + FIX | tanpa flag: 0 varian terpasang, `Cannot find module '../lightningcss.linux-x64-gnu.node'`; `--libc=glibc`: terpasang, require OK |
+| Simulasi pipeline lengkap, Install Command lama | FAIL (expected) | install exit 0, 5 binary absen; `[native-preflight]` gagal cepat 0,9 dtk dengan petunjuk `--libc=glibc` |
+| Simulasi pipeline lengkap, Install Command + `--libc=glibc` | PASS | 5 binary ok; build exit 0 (`NPM_CONFIG_PRODUCTION=true`, `NODE_ENV=production` meniru Railpack), peak RSS 643 MB, 341 dtk di namespace; start: `/` 200, `/admin/login` 200, `/api/v1/health` 404, badge 1, `/_next/image` 200 |
+| Root lint / typecheck / tests (Windows) | PASS | 42 tes |
+| Build di Railpack/EasyPanel | NOT_RUN | menunggu deploy owner |
