@@ -17,6 +17,7 @@ Gunakan aturan bersama pada AGENTS.md. File ini hanya menambahkan mekanisme kont
 - Monorepo: frontend/ (Next.js), backend/ (Express.js + TypeScript). Backend memiliki business logic, Prisma dan akses PostgreSQL.
 - Development lokal: frontend port 3001, backend port 4000, PostgreSQL 18 port 5433 (loopback). Port 3000 digunakan untuk SSH tunnel EasyPanel.
 - Infrastruktur production Jagoan Hosting Nebula, Ubuntu 24.04, EasyPanel, project hipmi-padel dan PostgreSQL sudah tersedia. Jangan akses, ubah, deploy, atau menjalankan migration production tanpa izin terpisah.
+- Deployment memakai builder bawaan EasyPanel (Railpack) dari root repository GitHub. Jangan menambah Dockerfile, Docker Compose, image GitHub Container Registry, atau GitHub Actions untuk build image (keputusan owner 2026-12-06). Frontend review klien memakai `NEXT_PUBLIC_PREVIEW_MODE=true` (service `frontend-preview`); konfigurasi lengkap di `DEPLOYMENT_GUIDE.md`.
 - Manual Payment default selama verifikasi merchant Midtrans. Penggantian provider hanya oleh DEVELOPER dengan verifikasi tambahan di backend; simpan provider per transaksi dan jangan ubah transaksi berjalan.
 - Pertahankan desain Option B Electric Blue & Lime, motion saat scroll, transisi halaman, microinteraction, responsive design dan reduced motion. Gunakan aset lokal beserta lisensinya.
 - Jangan hardcode atau mencatat password, token, connection string asli, API key atau data peserta dalam dokumentasi/Git. Gunakan environment variables privat. Jangan menjalankan transaksi sungguhan untuk pengujian lokal.

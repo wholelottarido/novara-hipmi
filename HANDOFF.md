@@ -4,7 +4,7 @@
 - **Last agent:** Claude Code
 - **Branch:** `main`; commit awal disiapkan untuk remote `origin` https://github.com/wholelottarido/novara-hipmi.git (2026-12-06)
 - **Current phase:** Fondasi Fase 1–4 selesai; siap masuk Fase 5 (registrasi)
-- **Status:** IN_PROGRESS; landing & admin login siap dilihat, berikutnya backend F05
+- **Status:** IN_PROGRESS; frontend-preview SIAP DEPLOY (diuji di salinan bersih), menunggu owner men-deploy di EasyPanel
 
 ## Completed and verified
 
@@ -39,13 +39,20 @@
 
 - Copy resmi (TBA / coming soon), judul section besar (`--size-section-title`), eyebrow bernomor dihapus, paragraf About bergaya Gen Z, hero foto tanpa wajah, CTA memakai foto backhand. Keputusan owner tercatat di DESIGN.md §3.
 
+## Frontend preview / deployment (2026-12-06)
+
+- Builder: EasyPanel **Railpack** dari root repo; **tanpa Docker** (keputusan owner). Konfigurasi siap salin: `DEPLOYMENT_GUIDE.md` (service `frontend-preview`, Build Path `/`, install workspace-scoped, `npm run build:frontend`, `npm run start:frontend`, env `NEXT_PUBLIC_PREVIEW_MODE=true`, `PORT=3000`, `RAILPACK_NODE_VERSION=24.11.1`, `NODE_OPTIONS=--max-old-space-size=1536`, target port 3000).
+- `NEXT_PUBLIC_PREVIEW_MODE` dibaca saat build: ubah = Deploy ulang. Badge PREVIEW wajib muncul setelah deploy.
+- Belum terbukti di Railpack Linux; agen tidak boleh deploy/mengubah EasyPanel tanpa izin.
+
 ## Temuan database sebelum backend F05
 
 Migration `init` belum punya CHECK constraint / unique index parsial: benefit sekali ambil, satu PaymentAttempt aktif per registrasi, satu PaymentProof PENDING per attempt, angka non-negatif, BenefitRedemption harus registrasi XOR tamu. Kerjakan migration tambahan + tes DB terlebih dahulu.
 
 ## Exact next steps
 
-1. Migration constraint database (lihat temuan di atas) + integration test di `hipmi_padel_test`.
+1. (Owner) Deploy `frontend-preview` sesuai DEPLOYMENT_GUIDE §1–6 dan laporkan log bila gagal.
+2. Migration constraint database (lihat temuan di atas) + integration test di `hipmi_padel_test`.
 2. F05-T01: endpoint publik event terpublikasi (`GET /api/v1/events/current`) + landing membaca harga/kuota/tanggal dari DB (tetap "menunggu konfirmasi" saat DRAFT).
 3. F05-T02/T03: formulir Tournament/Fun Match + reservasi kuota transaksional.
 

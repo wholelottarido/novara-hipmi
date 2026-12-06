@@ -6,7 +6,7 @@ import { SiteHeader } from "@/components/landing/site-header";
 
 export const metadata: Metadata = {
   title: "Tiket Saya · HIPMI Padel × Novara",
-  robots: { index: false }
+  robots: { index: false, follow: false }
 };
 
 export default function TicketAccessPage() {

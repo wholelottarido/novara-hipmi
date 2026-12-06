@@ -152,8 +152,8 @@ flowchart TD
 ```
 
 ```text
-frontend/{src/app,src/components,src/features,src/lib/api,public/assets,tests,Dockerfile}
-backend/{src/modules,src/infrastructure,src/middleware,src/jobs,prisma,tests,Dockerfile}
+frontend/{src/app,src/components,src/features,src/lib/api,public/assets,tests}
+backend/{src/modules,src/infrastructure,src/middleware,src/jobs,prisma,tests}
 packages/contracts/src/
 docs/UML_Activity_Diagram_HIPMI_Novara.pdf
 {IMPLEMENTATION_PLAN,IMPLEMENTATION_STATUS,HANDOFF,API_DOCUMENTATION,TESTING_REPORT,DEPLOYMENT_GUIDE}.md
@@ -414,6 +414,8 @@ Server-only job trigger for email retry and reservation expiry via authenticated
 - Merchant account, bank reconciliation, refunds, privacy policy, consent text, and real transactions must be handled/approved by the authorized event organizer. No bypass of merchant verification. No actual payment in automated tests.
 
 ## 12. Deployment plan — existing EasyPanel VPS (later, not this task)
+
+> **Superseded 2026-12-06 (owner decision):** no Dockerfile, Docker Compose, container registry or GitHub Actions image builds. Services build with the EasyPanel built-in Railpack builder from the repository root using npm workspaces (`DEPLOYMENT_GUIDE.md`). Items below that mention Dockerfiles, prebuilt images or standalone multi-stage builds no longer apply; the remaining security, database, storage and migration rules still apply.
 
 1. Private GitHub repo; commit app, migrations, separate production frontend/backend Dockerfiles, native local database guide, root documentation and `.env.example`, not secrets. Build/test locally/CI. Because VPS RAM is 2 GB, prefer prebuilt image via CI/container registry (linux/amd64) to avoid resource-heavy builds on VPS. No extra infrastructure purchase is required if current capacity meets tests.
 2. Next.js standalone output, multi-stage Docker build on Node 24, non-root runtime, install only production dependencies/assets, listen on `0.0.0.0:3000`. Ensure Prisma generated runtime and required files are included. Provide health check and graceful shutdown.

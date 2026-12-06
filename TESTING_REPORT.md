@@ -70,3 +70,23 @@ No payment, auth, registration, ticket, attendance or email scenario is reported
 | Art direction hero | PASS | sumber landscape ≥1024px, portrait <1024px |
 | Root lint/typecheck/tests/build | PASS | 34 tes |
 | Unduh ulang library (penuh) | NOT_RUN | hanya smoke test SAMPLE=1 (3 sumber) |
+
+## 2026-12-06 — Claude Code: frontend-preview deployment readiness (Client Review Mode)
+
+Simulasi EasyPanel pada salinan bersih repo (`git ls-files -co --exclude-standard`, tanpa `.env`/`node_modules`), Windows + Node 24.7.0, npm 11.21.0.
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Install `npm ci --include=dev --workspace @hipmi/contracts --workspace frontend` (NODE_ENV=production) | PASS | 95 dtk; express/prisma/@prisma/client/pg/helmet/pino tidak terpasang; peringatan install-script esbuild (tooling tes saja) |
+| Shared contracts build | PASS | bagian dari `npm run build:frontend` |
+| Production build `npm run build:frontend` (preview=true, `--max-old-space-size=1536`) | PASS | 41 dtk; puncak RAM proses node ±686 MB (sampling Windows 0,7 dtk) |
+| Production start `npm run start:frontend` (PORT=3002) tanpa backend | PASS | listen `0.0.0.0:3002`, ready 756 ms |
+| HTTP status | PASS | 7 halaman publik/preview 200; slug salah & path acak 404; `/api/v1/*` (GET/POST) 404 tanpa proxy |
+| Header `X-Robots-Tag: noindex, nofollow, noarchive` + `/robots.txt Disallow: /` | PASS | semua respons |
+| Browser QA (Edge/Playwright) 7 halaman × 1440/768/390 | PASS 21/21 | 0 console error, 0 request gagal, 0 request `/api`, badge Preview ada, meta robots noindex, font Archivo Black + DM Sans loaded, 0 gambar rusak, 0 reveal tertahan, 0 form/password input, 0 link admin, overflow-X 0 |
+| Motion & interaksi | PASS | CSS entrance (page-in, photo-in, rise-in) berjalan; parallax hero −0,2→−12,9 px saat scroll; judul reveal tertangkap di tengah animasi lalu selesai; FAQ klik + keyboard; menu mobile; CTA → /register |
+| Mode normal (dev :3001, tanpa flag) | PASS | form login admin ada, tanpa badge, link admin footer ada, proxy `/api/v1/health` 200 |
+| Root lint / typecheck | PASS | 3 workspace |
+| Root tests | PASS | frontend 14 (3 baru: flag preview, apiRequest tanpa fetch saat preview, tetap fetch saat normal), backend 21, contracts 2 |
+| Temuan & perbaikan | FIXED | meta robots `/tiket` hanya `noindex` (metadata halaman menimpa layout) → `index:false, follow:false` |
+| Build di Railpack/EasyPanel (Linux) | NOT_RUN | tidak ada akses/izin deploy; diverifikasi saat deploy pertama sesuai checklist DEPLOYMENT_GUIDE |

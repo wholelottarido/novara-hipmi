@@ -51,7 +51,8 @@ Latest explicit owner instruction takes priority, followed by `AGENTS.md`/`CLAUD
 | F11-T01 | Full automated regression suite | F10-T04 | Required unit, integration and E2E scenarios recorded with actual outcomes | NOT_STARTED |
 | F11-T02 | Responsive, accessibility and visual QA | F04-T02,F11-T01 | Five viewport screenshots, keyboard and reduced-motion checks recorded | NOT_STARTED |
 | F11-T03 | Security and performance pass | F11-T01 | High findings fixed; LCP/CLS profile and limitations recorded | NOT_STARTED |
-| F12-T01 | Separate production Dockerfiles | F11-T03 | Non-root frontend/backend images build for linux/amd64 | NOT_STARTED |
+| F12-T00 | Frontend client-review preview on EasyPanel | F04-T03 | `NEXT_PUBLIC_PREVIEW_MODE` works without backend; Railpack commands verified by clean-copy build/start; guide ready | IN_PROGRESS |
+| F12-T01 | EasyPanel Railpack service configs (no Docker) | F11-T03 | Frontend and backend services build from repo root with workspace-scoped installs; no Dockerfile/registry/Actions | NOT_STARTED |
 | F12-T02 | EasyPanel deployment guide | F12-T01 | Same-origin routing, internal DB, upload volume and controlled migration documented | NOT_STARTED |
 | F12-T03 | Final handover and launch checklist | F12-T02 | Documentation matches source and all external launch gates are explicit | NOT_STARTED |
 

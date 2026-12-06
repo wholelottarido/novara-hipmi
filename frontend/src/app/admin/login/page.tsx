@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminLoginForm } from "@/components/admin/login-form";
+import { PreviewUnavailable } from "@/components/preview/preview-unavailable";
+import { PREVIEW_MODE } from "@/lib/preview";
 
 export const metadata: Metadata = {
   title: "Masuk panitia · HIPMI Padel",
@@ -8,6 +10,15 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLoginPage() {
+  if (PREVIEW_MODE) {
+    return (
+      <PreviewUnavailable
+        title="Panel panitia."
+        description="Login panitia dinonaktifkan di versi preview. Tidak ada credential yang diminta atau dikirim dari halaman ini."
+      />
+    );
+  }
+
   return (
     <main id="main-content" className="admin-login-page">
       <section className="admin-login-panel" aria-labelledby="admin-login-title">

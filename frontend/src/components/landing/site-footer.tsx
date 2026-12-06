@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PREVIEW_MODE } from "@/lib/preview";
 
 export function SiteFooter() {
   return (
@@ -11,7 +12,7 @@ export function SiteFooter() {
         <p className="footer-note">
           Informasi resmi acara diumumkan melalui halaman ini.
         </p>
-        <Link className="footer-admin" href="/admin/login">Masuk panitia</Link>
+        {PREVIEW_MODE ? <span className="footer-admin" aria-hidden="true" /> : <Link className="footer-admin" href="/admin/login">Masuk panitia</Link>}
       </div>
     </footer>
   );

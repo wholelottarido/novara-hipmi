@@ -406,6 +406,11 @@ h3 { font-size: clamp(1.5rem, 2.6vw, 2.25rem); }
 .about-photo-2::after { transform-origin: left center; transition: transform 800ms var(--ease-out) 500ms; }
 .about-photo-2[data-reveal="pending"]::after { transform: scaleX(0); }
 
+.preview-badge { position: fixed; z-index: 60; right: 0.75rem; bottom: 0.75rem; display: inline-flex; align-items: center; gap: 0.375rem; margin: 0; padding: 0.375rem 0.75rem; border: 0.125rem solid var(--color-accent); border-radius: 999px; background: var(--color-foreground); color: var(--color-surface); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; box-shadow: 0 0.5rem 1.5rem -0.75rem rgb(16 24 40 / 0.6); }
+.preview-badge svg { width: 0.875rem; height: 0.875rem; color: var(--color-accent); }
+.preview-pill { gap: 0.375rem; align-items: center; color: var(--color-primary); }
+.preview-pill svg { width: 0.875rem; height: 0.875rem; }
+
 /* Entrance motion (CSS so SSR content never depends on JS) */
 @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(1.125rem); } to { opacity: 1; transform: none; } }

@@ -1,4 +1,5 @@
 import { apiErrorSchema } from "@hipmi/contracts";
+import { PREVIEW_DISABLED_MESSAGE, PREVIEW_MODE } from "./preview";
 
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
@@ -24,8 +25,14 @@ const NETWORK_ERROR = {
  */
 export async function apiRequest<T>(
   path: string,
-  init: { method?: string; body?: unknown; csrfToken?: string; signal?: AbortSignal } = {}
+  init: { method?: string; body?: unknown; csrfToken?: string; signal?: AbortSignal } = {},
+  options: { preview?: boolean } = {}
 ): Promise<ApiResult<T>> {
+  // Client Review Mode: never contact the backend (no data, credentials or payments leave the browser).
+  if (options.preview ?? PREVIEW_MODE) {
+    return { ok: false, status: 503, code: "PREVIEW_MODE", message: PREVIEW_DISABLED_MESSAGE };
+  }
+
   let response: Response;
   try {
     response = await fetch(`/api/v1${path}`, {

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Archivo_Black, DM_Sans } from "next/font/google";
+import { PreviewBadge } from "@/components/preview/preview-badge";
+import { PREVIEW_MODE } from "@/lib/preview";
 import "./globals.css";
 
 const display = Archivo_Black({
@@ -17,7 +19,9 @@ const body = DM_Sans({
 
 export const metadata: Metadata = {
   title: "HIPMI Padel × Novara",
-  description: "Registrasi mini tournament dan fun match HIPMI PT UNJ."
+  description: "Registrasi mini tournament dan fun match HIPMI PT UNJ.",
+  // Client Review Mode must never be indexed; normal mode stays unindexed until launch is approved.
+  ...(PREVIEW_MODE ? { robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } } } : {})
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -26,6 +30,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         <a className="skip-link" href="#main-content">Lewati ke konten</a>
         {children}
+        {PREVIEW_MODE ? <PreviewBadge /> : null}
       </body>
     </html>
   );

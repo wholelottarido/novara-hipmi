@@ -40,3 +40,11 @@ npm run build
 Sebelum bekerja, baca `AGENTS.md` atau `CLAUDE.md`, lalu `PROJECT_SPEC.md`, `DESIGN.md`, `IMPLEMENTATION_PLAN.md`, `IMPLEMENTATION_STATUS.md`, dan `HANDOFF.md`. Periksa Git sebelum menyentuh file. Setelah setiap subtask penting, update status dan handoff dengan hasil test aktual.
 
 Development saat ini hanya lokal. Jangan mengakses atau mengubah VPS, PostgreSQL production, Midtrans live, rekening, email participant, atau DNS tanpa izin terpisah.
+
+## Frontend preview (review klien)
+
+- `npm run build:frontend` — build `@hipmi/contracts` lalu Next.js (tanpa backend/Prisma/database).
+- `npm run start:frontend` — `next start -H 0.0.0.0`, port dari env `PORT`.
+- `NEXT_PUBLIC_PREVIEW_MODE=true` (saat build) mengaktifkan Client Review Mode: tanpa backend, admin nonaktif, badge Preview, noindex/nofollow.
+- Konfigurasi EasyPanel (Railpack, tanpa Docker): lihat `DEPLOYMENT_GUIDE.md`.
+

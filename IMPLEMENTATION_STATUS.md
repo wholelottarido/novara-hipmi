@@ -4,7 +4,7 @@
 
 - **Updated:** 2026-12-06, Asia/Jakarta
 - **Current phase:** Fase 2–3, database foundation and backend platform
-- **Current task:** Fase 2–4 fondasi selesai; berikutnya F05-T01 (published event API + landing berbasis data) atau hero foto bila owner menyediakan foto
+- **Current task:** F12-T00 frontend-preview siap di-deploy owner via EasyPanel Railpack (menunggu deploy & verifikasi); berikutnya migration constraint DB lalu F05
 - **Overall status:** IN_PROGRESS
 - **Active agent:** Claude Code
 - **Production access:** Not authorized and not used
@@ -245,3 +245,16 @@ After authorized PostgreSQL 18 installation in Laragon, follow `docs/LOCAL_DATAB
 
 - Dihapus: eyebrow `01 / Choose your game`, `02 / Road to the court`, `03 / Questions`; kalimat "Biaya registrasi dan kuota peserta: TBA…" dan "Metode pembayaran saat ini…". Paragraf About dipindah ke kiri di bawah judul (max 44rem). Keputusan dicatat di DESIGN.md §3.
 - QA (Edge, 1440/1024/390, animasi normal): About copy x = judul (150/31/16); jarak judul → kartu/langkah ±43–45px; judul FAQ sejajar atas dengan daftar; 0 pending reveal; overflow 0; 0 error konsol. Lint/typecheck PASS.
+
+### 2026-12-06, Claude Code — F12-T00 Frontend preview untuk review klien (EasyPanel, tanpa Docker)
+
+**Completed**
+
+- Client Review Mode `NEXT_PUBLIC_PREVIEW_MODE=true` (build-time): `src/lib/preview.ts`; `apiRequest` tidak pernah fetch saat preview; `/admin` & `/admin/login` diganti `PreviewUnavailable` (tanpa form/credential); link admin footer disembunyikan; `PreviewBadge` fixed kanan bawah (non-interaktif); metadata robots noindex/nofollow; `next.config.ts` tanpa rewrite `/api` + header `X-Robots-Tag` saat preview; `app/robots.ts` Disallow semua (situs belum launch).
+- `output: "standalone"` dihapus: Railpack menjalankan `next start` dari workspace hasil build; standalone hanya relevan untuk image Docker.
+- Script: root `build:frontend` (contracts → frontend), `start:frontend`; frontend `start:prod` = `next start -H 0.0.0.0` (port dari `PORT`).
+- Dokumen: DEPLOYMENT_GUIDE.md (konfigurasi EasyPanel siap salin + troubleshooting), AGENTS.md/CLAUDE.md/PROJECT_SPEC.md/IMPLEMENTATION_PLAN.md diselaraskan (tanpa Docker), README, `frontend/.env.example`.
+
+**Tests:** lihat TESTING_REPORT.md bagian 2026-12-06 frontend-preview (semua PASS kecuali build Railpack sungguhan = NOT_RUN).
+
+**Status:** siap deploy oleh owner; F12-T00 tetap IN_PROGRESS sampai deploy pertama diverifikasi dengan checklist DEPLOYMENT_GUIDE §6.

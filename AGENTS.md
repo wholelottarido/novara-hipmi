@@ -25,8 +25,10 @@ Act as a fullstack engineer and UI/motion engineer building the HIPMI PT UNJ pad
 - Local development only: Next.js `http://localhost:3001`; Express.js `http://localhost:4000`; PostgreSQL 18 native via Laragon at `127.0.0.1:5433`, database `hipmi_padel_dev`, user `hipmi_dev`. Follow `docs/LOCAL_DATABASE.md`; do not use Docker for the local database. Port 3000 on Windows is reserved for the EasyPanel tunnel.
 - Never point local development, seeds, migration experiments or automated tests at production. Check database target before schema or data changes. Prefer a separate disposable test database.
 - Existing production infrastructure: Jagoan Hosting Nebula (2 core, 2 GB RAM, nominal 40 GB disk), Ubuntu 24.04, EasyPanel project `hipmi-padel`, service `postgres` (PostgreSQL 18), database `novara_hipmi`, internal host `hipmi-padel_postgres:5432`. Exposed port remains 0. Domain deferred.
-- Do not purchase or provision Vercel, Supabase, another VPS or another managed DB. Do not modify, access or deploy to the existing VPS unless separately authorized. Prepare Docker/CI and deployment documentation locally; favor prebuilt amd64 images for the small VPS.
+- Do not purchase or provision Vercel, Supabase, another VPS or another managed DB. Do not modify, access or deploy to the existing VPS unless separately authorized. Prepare deployment documentation locally. Deployment uses the EasyPanel built-in builder (Railpack) from the GitHub repository root; do not add Dockerfile, Docker Compose, GitHub Container Registry images or GitHub Actions image builds (owner decision 2026-12-06). See `DEPLOYMENT_GUIDE.md`. Keep VPS builds lean: install only the workspaces a service needs and never run backend builds, migrations or seeds for the frontend preview.
 - Existing storage mount and local SQL connection have been checked; production credential rotation, firewall, swap, remote backup success/restore and capacity remain launch gates. Do not claim they passed without evidence.
+
+- Client Review Mode: `NEXT_PUBLIC_PREVIEW_MODE=true` (build-time) serves public pages without backend, disables admin and every API request, shows a Preview badge and noindex/nofollow. Normal mode must keep working when it is unset.
 
 ## 4. Product invariants
 
@@ -84,7 +86,7 @@ Motion is a deliverable, not an optional polish pass:
 5. Ticketing: unique QR, email outbox, status/retry/resend.
 6. Admin and attendance: dashboard, participants, guest list, scan, benefit, reports.
 7. Developer settings and Midtrans adapter: readiness, re-auth, audit, mode snapshots and test webhook cases.
-8. QA and handover: automated tests, responsive review, separate frontend/backend Dockerfiles, README, deployment checklist and cross-agent checkpoint.
+8. QA and handover: automated tests, responsive review, EasyPanel Railpack service configuration (no Dockerfiles), README, deployment checklist and cross-agent checkpoint.
 
 Build developer role/settings schema early. Phases 1–6 cannot be blocked by merchant verification or domain selection.
 
