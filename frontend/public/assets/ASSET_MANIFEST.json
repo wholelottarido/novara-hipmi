@@ -1,0 +1,416 @@
+[
+  {
+    "path": "illustrations/hero-padel.svg",
+    "description": "Artwork hero dari prototype Option B sebelumnya",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/hero-padel.png",
+    "description": "Artwork hero dari prototype Option B sebelumnya — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/hero-padel.webp",
+    "description": "Artwork hero dari prototype Option B sebelumnya — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-lime.svg",
+    "description": "Raket padel berlubang, layer independen untuk motion",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-lime.png",
+    "description": "Raket padel berlubang, layer independen untuk motion — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-electric-blue.svg",
+    "description": "Raket padel berlubang, layer independen untuk motion",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-electric-blue.png",
+    "description": "Raket padel berlubang, layer independen untuk motion — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-dark.svg",
+    "description": "Raket padel berlubang, layer independen untuk motion",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-dark.png",
+    "description": "Raket padel berlubang, layer independen untuk motion — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-white.svg",
+    "description": "Raket padel berlubang, layer independen untuk motion",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-white.png",
+    "description": "Raket padel berlubang, layer independen untuk motion — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/ball-lime.svg",
+    "description": "Bola padel, layer transparan",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/ball-lime.png",
+    "description": "Bola padel, layer transparan — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/ball-white.svg",
+    "description": "Bola padel, layer transparan",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/ball-white.png",
+    "description": "Bola padel, layer transparan — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/ball-blue.svg",
+    "description": "Bola padel, layer transparan",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/ball-blue.png",
+    "description": "Bola padel, layer transparan — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/crossed-rackets.svg",
+    "description": "Dua raket silang",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/crossed-rackets.png",
+    "description": "Dua raket silang — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/court-top.svg",
+    "description": "Lapangan padel tampak atas",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/court-top.png",
+    "description": "Lapangan padel tampak atas — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/court-isometric.svg",
+    "description": "Lapangan padel perspektif dengan net dan dinding",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/court-isometric.png",
+    "description": "Lapangan padel perspektif dengan net dan dinding — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/player-forehand.svg",
+    "description": "Ilustrasi pemain padel, bukan foto",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/player-forehand.png",
+    "description": "Ilustrasi pemain padel, bukan foto — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/player-serve.svg",
+    "description": "Ilustrasi pemain padel, bukan foto",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/player-serve.png",
+    "description": "Ilustrasi pemain padel, bukan foto — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/player-backhand.svg",
+    "description": "Ilustrasi pemain padel, bukan foto",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/player-backhand.png",
+    "description": "Ilustrasi pemain padel, bukan foto — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/trophy.svg",
+    "description": "Ilustrasi trofi, dekorasi kategori turnamen",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/trophy.png",
+    "description": "Ilustrasi trofi, dekorasi kategori turnamen — PNG transparan atau raster",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/hero-court.svg",
+    "description": "Hero wide dengan ruang teks kiri",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/hero-court.webp",
+    "description": "Hero wide dengan ruang teks kiri — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/tournament.svg",
+    "description": "Artwork kartu turnamen",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/tournament.webp",
+    "description": "Artwork kartu turnamen — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/fun-match.svg",
+    "description": "Artwork kartu fun match",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/fun-match.webp",
+    "description": "Artwork kartu fun match — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/community.svg",
+    "description": "Ilustrasi komunitas padel, bukan dokumentasi event",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/community.webp",
+    "description": "Ilustrasi komunitas padel, bukan dokumentasi event — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-and-ball.svg",
+    "description": "Artwork CTA close-up raket dan bola",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/racket-and-ball.webp",
+    "description": "Artwork CTA close-up raket dan bola — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/court-aerial.svg",
+    "description": "Lapangan aerial bergaya grafis",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "illustrations/court-aerial.webp",
+    "description": "Lapangan aerial bergaya grafis — WebP",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/court-lines.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/perforated.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/speed-lines.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/grain.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/grid.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/diagonal-stripes.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/net-mesh.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "patterns/ball-trail.svg",
+    "description": "Pola dekoratif Option B",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/racket.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/ball.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/court.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/net.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/trophy.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/team.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/player.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/scoreboard.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/ticket.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/calendar.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/stopwatch.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/check-in.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/location.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/lightning.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/water-bottle.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "icons/arrow-up-right.svg",
+    "description": "Ikon SVG orisinal 24px",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "motion/floating-ball.svg",
+    "description": "Bola floating, CSS animation dan reduced motion",
+    "source": "Original project artwork",
+    "status": "included"
+  },
+  {
+    "path": "motion/racket-float.svg",
+    "description": "Raket floating, CSS animation dan reduced motion",
+    "source": "Original project artwork",
+    "status": "included"
+  }
+]

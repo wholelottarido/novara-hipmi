@@ -1,0 +1,8 @@
+node_modules
+.next
+dist
+coverage
+frontend/public/assets
+ASSET_GALLERY.html
+package-lock.json
+

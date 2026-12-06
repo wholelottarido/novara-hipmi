@@ -1,0 +1,1 @@
+Masukkan logo resmi HIPMI/Novara/event yang diberikan penyelenggara. Tidak ada logo resmi di ZIP.

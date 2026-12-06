@@ -1,0 +1,81 @@
+import { apiErrorSchema } from "@hipmi/contracts";
+
+export type ApiResult<T> =
+  | { ok: true; status: number; data: T }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      message: string;
+      fieldErrors?: Record<string, string[]>;
+      retryAfterSeconds?: number;
+    };
+
+const NETWORK_ERROR = {
+  ok: false as const,
+  status: 0,
+  code: "NETWORK_ERROR",
+  message: "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi."
+};
+
+/**
+ * Same-origin fetch to the Express API through the Next.js `/api` rewrite.
+ * Cookies are HttpOnly and sent automatically; tokens never touch storage.
+ */
+export async function apiRequest<T>(
+  path: string,
+  init: { method?: string; body?: unknown; csrfToken?: string; signal?: AbortSignal } = {}
+): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method: init.method ?? "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(init.csrfToken ? { "x-csrf-token": init.csrfToken } : {})
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      ...(init.signal ? { signal: init.signal } : {})
+    });
+  } catch {
+    return NETWORK_ERROR;
+  }
+
+  if (response.status === 204) return { ok: true, status: 204, data: undefined as T };
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (response.ok && payload && typeof payload === "object" && "data" in payload) {
+    return { ok: true, status: response.status, data: (payload as { data: T }).data };
+  }
+
+  const parsed = apiErrorSchema.safeParse(payload);
+  const retryAfter = Number(response.headers.get("retry-after"));
+  const base = {
+    ok: false as const,
+    status: response.status,
+    ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {})
+  };
+
+  if (parsed.success) {
+    return {
+      ...base,
+      code: parsed.data.error.code,
+      message: parsed.data.error.message,
+      ...(parsed.data.error.fieldErrors ? { fieldErrors: parsed.data.error.fieldErrors } : {})
+    };
+  }
+
+  // Non-envelope failures: backend unreachable behind the proxy (5xx) or unknown shape.
+  return response.status >= 500
+    ? { ...base, code: "SERVICE_UNAVAILABLE", message: "Layanan sedang tidak tersedia. Coba beberapa saat lagi." }
+    : { ...base, code: "UNEXPECTED_RESPONSE", message: "Terjadi kesalahan tak terduga. Coba lagi." };
+}
