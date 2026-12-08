@@ -18,6 +18,7 @@ import { adminLoginRequestSchema, adminRoleSchema } from "@hipmi/contracts";
 import { z } from "zod";
 import { hashPassword } from "../src/auth/password.js";
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { promptConfirmed } from "./cli-prompt.js";
 import { IDENTITY_SQL, assertDatabaseTarget, minimumPasswordLength, safeLabel, verifyConnectedIdentity, type DatabaseTarget } from "../src/infrastructure/database-target.js";
 
 
@@ -33,50 +34,6 @@ const inputSchema = z.object({
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
-}
-
-/** Reads a line from the TTY without echoing it. */
-function promptHidden(question: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const stdin = process.stdin;
-    if (!stdin.isTTY) {
-      reject(new Error("Terminal tidak interaktif: set ADMIN_PASSWORD lewat environment."));
-      return;
-    }
-    process.stdout.write(question);
-    let value = "";
-    stdin.setRawMode(true);
-    stdin.resume();
-    stdin.setEncoding("utf8");
-    const onData = (chunk: string) => {
-      for (const char of chunk) {
-        if (char === "\r" || char === "\n" || char === "\u0004") {
-          stdin.setRawMode(false);
-          stdin.pause();
-          stdin.off("data", onData);
-          process.stdout.write("\n");
-          resolve(value);
-          return;
-        }
-        if (char === "\u0003") {
-          stdin.setRawMode(false);
-          process.stdout.write("\n");
-          process.exit(130);
-        }
-        if (char === "\u007f" || char === "\b") value = value.slice(0, -1);
-        else value += char;
-      }
-    };
-    stdin.on("data", onData);
-  });
-}
-
-async function promptConfirmed(label: string, optional: boolean): Promise<string | undefined> {
-  const first = await promptHidden(`${label}${optional ? " (Enter untuk lewati)" : ""}: `);
-  if (optional && first === "") return undefined;
-  const second = await promptHidden(`Ulangi ${label.toLowerCase()}: `);
-  if (first !== second) fail(`${label}: input tidak sama.`);
-  return first;
 }
 
 async function readInput() {

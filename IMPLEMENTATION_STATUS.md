@@ -474,3 +474,28 @@ After authorized PostgreSQL 18 installation in Laragon, follow `docs/LOCAL_DATAB
 - Logo transparan (`public/assets/logos/transparent/`), header 4 logo + nama acara + "HIPMI PT UNJ / 2026", footer "Presented by" + "Powered by: Novara".
 - Insiden: `globals.css` sempat terhapus isinya oleh script agent; dipulihkan dari checkpoint file-history 17:08 + CSS logo diterapkan ulang.
 - Tes: frontend tsc + eslint bersih, 26 tes PASS. Browser Edge 6 lebar layar PASS.
+
+## 2026-12-08 (sesi 2n) — Kontak footer (OWN-1207-3) + konfigurasi deploy backend (F12-T01/T02)
+
+- Footer: tagline "Pengusaha Pejuang, Pejuang Pengusaha", email `mailto:`, Instagram @hipmi_unj (link), LinkedIn HIPMI PT UNJ (teks, URL belum diketahui), ikon Lucide (Mail/Instagram/Linkedin). File: `frontend/src/components/landing/site-footer.tsx`, `frontend/src/app/globals.css`.
+- Root `package.json`: `build:backend` (contracts → `prisma generate` → tsc) dan `start:backend`.
+- `backend/prisma.config.ts`: perintah offline (`generate`) tidak lagi gagal saat `DATABASE_URL` kosong di build; perintah online tetap butuh URL dan guard production tidak berubah.
+- `DEPLOYMENT_GUIDE.md`: section service `backend`, migration terkontrol, service `frontend` mode normal, verifikasi. Belum dideploy.
+- BLOCKER (perlu keputusan owner): `admin:create`/`db:seed` menolak production, jadi belum ada jalur bootstrap event + akun admin production.
+- Tes: frontend lint/tsc PASS, 26 tes PASS; backend lint PASS, 104 tes PASS; `npm run build:backend` PASS; `DATABASE_URL= prisma generate` PASS. Screenshot footer Edge 1440/768/360 tanpa overflow.
+
+## 2026-12-08 (sesi 2o) — Script bootstrap production + panduan deploy owner
+
+- Keputusan owner 2026-12-08: buat jalur bootstrap production terkontrol.
+- Baru: `backend/prisma/bootstrap-production.ts` (script `bootstrap:production`), `backend/src/infrastructure/production-bootstrap.ts`, `backend/prisma/cli-prompt.ts` (prompt tersembunyi dipakai bersama `create-admin.ts`), `backend/tests/production-bootstrap.integration.test.ts`.
+- Guard: hanya `novara_hipmi` + `HIPMI_ALLOW_PRODUCTION_DB=1` + ketik ulang nama DB; password min. 12 karakter; idempoten (event yang ada tidak diubah, akun ada dilewati kecuali `ADMIN_RESET_PASSWORD=1`); satu transaksi + advisory lock + audit log.
+- `DEPLOYMENT_GUIDE.md`: section "Panduan langkah demi langkah (owner)" langkah 0–7 (secret, role runtime, backup, backend, migration, bootstrap, frontend, verifikasi).
+- Tes: backend lint + tsc PASS; vitest 15 file / 105 tes PASS (tes bootstrap di DB test lokal dalam transaksi yang di-rollback); uji guard CLI tanpa koneksi PASS (tanpa flag, DB non-production, konfirmasi salah, password pendek, DB tak terjangkau); `npm run build -w backend` PASS. **Belum pernah dijalankan ke production.**
+
+## 2026-12-08 (sesi 2p) — Biaya admin per pendaftaran
+
+- Permintaan owner: biaya admin diatur di admin, hanya muncul saat pembayaran di formulir pendaftaran.
+- Penyimpanan tanpa migration: `Event.publishedContent.adminFeeIdr`; diedit di kartu "Benefit, prizepool & biaya admin" (`PATCH /admin/event-settings/extras`, audit `EVENT_EXTRAS_UPDATED`).
+- Server: total = harga tiket + biaya admin saat pendaftaran dibuat; `priceSnapshotIdr` tetap harga tiket, `PaymentAttempt.amountIdr` = total. View create/status memuat `amountIdr` (total), `ticketPriceIdr`, `adminFeeIdr` (helper `backend/src/modules/registrations/amounts.ts`). Daftar peserta & email konfirmasi memakai total (email menampilkan rincian bila ada biaya). Kartu harga landing tidak berubah.
+- Frontend: langkah "Periksa" dan "Bayar" di formulir serta halaman status `/tiket` menampilkan Harga tiket + Biaya admin + Total (`components/registration/amount-rows.tsx`) hanya bila biaya > 0.
+- Tes: backend 15 file / 106 tes PASS (tes baru: biaya ditambahkan, disnapshot, perubahan biaya tidak mengubah pendaftaran lama; parsing `adminFeeIdr`); frontend 26 PASS; typecheck + lint root PASS. Browser: field admin di Edge 1280/390 (tidak disimpan ke DB dev). Langkah Periksa/Bayar dengan biaya > 0 **belum dicek visual** (event dev masih DRAFT).

@@ -262,12 +262,237 @@ Detail di `TESTING_REPORT.md`.
 
 **Belum diverifikasi:** build di Railpack/EasyPanel sungguhan — dibuktikan pada deploy berikutnya dengan checklist §6.
 
-## Tahap berikutnya (belum diizinkan)
+## Tahap berikutnya — service `backend` dan `frontend` (mode normal)
 
-- Service backend (Express) dan sambungan ke `hipmi-padel_postgres:5432` / DB `novara_hipmi` memakai role runtime
-  terpisah; migration via `prisma migrate deploy` sebagai langkah terkontrol dengan role migrasi dan backup terlebih dahulu.
-- Routing satu origin: `/api/*` ke backend, sisanya ke frontend normal (tanpa `NEXT_PUBLIC_PREVIEW_MODE`).
-- Penyimpanan bukti transfer di mount persisten privat dengan backup terpisah.
+> Disiapkan 2026-12-08 (F12-T01/T02), **belum dideploy**. Owner yang membuat service, mengisi secret dan menjalankan
+> migration. Agent tidak mengakses EasyPanel, VPS maupun database production `novara_hipmi`.
+
+Topologi: hanya `frontend` yang punya domain publik. Browser memanggil `/api/*` di origin frontend; Next.js
+meneruskannya (rewrite) ke `backend` lewat jaringan internal EasyPanel. Backend **tanpa domain publik** dan PostgreSQL
+tetap tanpa exposed port. Cookie sesi jadi satu origin (tanpa CORS lintas domain).
+
+Urutan lengkapnya ada di **Panduan langkah demi langkah** di bawah. `frontend-preview` boleh tetap berjalan terpisah.
+
+### Service `backend`
+
+**Source** sama dengan `frontend-preview` (GitHub `wholelottarido/novara-hipmi`, branch `main`, Build Path `/`).
+
+| Field | Nilai |
+|---|---|
+| Service Name | `backend` (hostname internal menjadi `hipmi-padel_backend`) |
+| Build Method | **Railpack** |
+| Install Command | `npm ci --include=dev --include=optional --libc=glibc --workspace @hipmi/contracts --workspace backend --no-audit --no-fund` |
+| Build Command | `npm run build:backend` |
+| Start Command | `npm run start:backend` |
+
+- `build:backend` = build `@hipmi/contracts` → `prisma generate` (offline; client hasil generate tidak ada di Git) →
+  `tsc`. Tidak menjalankan migration, seed, atau koneksi database. `prisma generate` tetap jalan walau `DATABASE_URL`
+  tidak diteruskan ke build.
+- `--include=dev` diperlukan untuk TypeScript dan Prisma CLI (dipakai juga untuk `migrate deploy` dari console).
+- Start = `node dist/server.js`, mendengarkan `0.0.0.0:$PORT`. Health check: `GET /api/v1/health`.
+
+**Mounts → Volume** (wajib, persisten):
+
+| Field | Nilai |
+|---|---|
+| Name | `private-uploads` |
+| Mount Path | `/data/private-uploads` |
+
+Volume ini berisi bukti transfer dan gambar QRIS. Backup database **tidak** mencakup volume ini; jadwalkan backup terpisah.
+
+**Environment** (placeholder; isi nilai asli langsung di EasyPanel, jangan di chat/Git):
+
+```env
+NODE_ENV=production
+PORT=4000
+RAILPACK_NODE_VERSION=24.11.1
+NODE_OPTIONS=--max-old-space-size=512
+DATABASE_URL=postgresql://<runtime_role>:<password>@hipmi-padel_postgres:5432/novara_hipmi
+SESSION_SECRET=<acak minimal 32 karakter>
+TICKET_ENCRYPTION_KEY=<32 byte acak base64>
+FRONTEND_ORIGIN=https://<domain-frontend>
+PUBLIC_SITE_URL=https://<domain-frontend>
+TRUST_PROXY_HOPS=1
+PRIVATE_UPLOAD_DIR=/data/private-uploads
+ADMIN_SESSION_TTL_HOURS=8
+REGISTRATION_HOLD_HOURS=24
+PARTICIPANT_SESSION_DAYS=30
+EMAIL_PROVIDER=smtp
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=<alamat pengirim>
+SMTP_PASS=<app password>
+EMAIL_FROM=BREAK THE COURT <alamat pengirim>
+EMAIL_WORKER_INTERVAL_SECONDS=30
+```
+
+| Variabel | Catatan |
+|---|---|
+| `DATABASE_URL` | Role **runtime** (least privilege: SELECT/INSERT/UPDATE/DELETE), bukan role migrasi/superuser. Host internal, tanpa port publik. |
+| `SESSION_SECRET` | Buat dengan `openssl rand -base64 48`. Mengganti nilai = semua sesi admin/peserta keluar. |
+| `TICKET_ENCRYPTION_KEY` | `openssl rand -base64 32`. Wajib di production. **Jangan diganti** setelah tiket terbit; simpan di password manager panitia. |
+| `FRONTEND_ORIGIN` / `PUBLIC_SITE_URL` | URL publik frontend (`https://`, tanpa garis miring akhir). Dipakai untuk CSRF/origin check dan link di email. Ubah saat domain final ada. |
+| `TRUST_PROXY_HOPS=1` | Satu reverse proxy (Traefik EasyPanel); rate limit dan cookie `secure` membaca IP/proto dari proxy. |
+| `EMAIL_*` / `SMTP_*` | `EMAIL_DEV_ALLOWLIST` diabaikan di production: email **sungguhan** terkirim ke peserta. Gmail memakai App Password. |
+| `REGISTRATION_HOLD_HOURS`, `PARTICIPANT_SESSION_DAYS` | Kebijakan sementara, konfirmasi panitia. |
+
+Jangan isi `TEST_DATABASE_URL`, `HIPMI_ALLOW_PRODUCTION_DB`, `MIDTRANS_*` atau password admin di environment service.
+
+**Domain**: tidak ada. Tab Domains dikosongkan; backend hanya dijangkau `frontend` melalui `http://hipmi-padel_backend:4000`.
+
+### Migration terkontrol
+
+Perintah lengkapnya ada di **Panduan langkah demi langkah** (langkah 4). Guard di `backend/prisma.config.ts` hanya
+mengizinkan `migrate status|deploy` ke `novara_hipmi`, dan hanya dengan `HIPMI_ALLOW_PRODUCTION_DB=1`. Jangan pernah
+menjalankan `migrate dev`, `migrate reset`, `db push` atau `db:seed` ke production.
+
+### Bootstrap production (`npm run bootstrap:production -w backend`)
+
+`admin:create` dan `db:seed` sengaja menolak production. Untuk database production yang baru dimigrasi dipakai
+`backend/prisma/bootstrap-production.ts` (logika: `backend/src/infrastructure/production-bootstrap.ts`):
+
+- Hanya berjalan bila database = `novara_hipmi`, `HIPMI_ALLOW_PRODUCTION_DB=1`, **dan** nama database diketik ulang
+  sebagai konfirmasi. Database lain ditolak.
+- Bila belum ada event: membuat event `break-the-court-vol-1` "BREAK THE COURT: VOLUME 1" berstatus **DRAFT**
+  (pendaftaran tertutup), kategori Mini Tournament dan Fun Match **nonaktif** (harga 0, kuota 0, diisi lewat panel
+  admin), dan mode pembayaran **MANUAL**. Jadwal, venue, benefit belum diisi (tampil TBA).
+- Membuat satu akun admin. Password diketik tersembunyi (min. 12 karakter di production), disimpan sebagai hash.
+- Aman diulang: event yang sudah ada tidak diubah; akun yang sudah ada dilewati kecuali `ADMIN_RESET_PASSWORD=1`
+  (mengganti password dan mencabut sesi lama). Semua perubahan dalam satu transaksi + advisory lock, tercatat di audit log.
+- Diuji pada database test lokal (`tests/production-bootstrap.integration.test.ts`, transaksi di-rollback) dan uji
+  guard CLI tanpa koneksi. **Belum pernah dijalankan ke production.**
+
+### Service `frontend` (mode normal)
+
+Sama seperti `frontend-preview` (Source, Install Command, Start Command, Domain port 3000) dengan perbedaan:
+
+| Field | Nilai |
+|---|---|
+| Service Name | `frontend` |
+| Build Command | `npm run build:frontend` |
+
+```env
+NODE_ENV=production
+PORT=3000
+NEXT_TELEMETRY_DISABLED=1
+NODE_OPTIONS=--max-old-space-size=1536
+RAILPACK_NODE_VERSION=24.11.1
+BACKEND_INTERNAL_URL=http://hipmi-padel_backend:4000
+```
+
+- **Jangan** mengisi `NEXT_PUBLIC_PREVIEW_MODE`. Log build wajib memuat `Client Review Mode: OFF`.
+- `BACKEND_INTERNAL_URL` dibaca **saat build** (rewrite `/api/*` dibekukan ke hasil build). Mengubahnya wajib Deploy
+  ulang. Tanpa nilai ini rewrite mengarah ke `localhost:4000` dan semua API gagal.
+- Frontend tidak butuh `DATABASE_URL` atau secret apa pun.
+- Build frontend memakan RAM paling besar; jangan deploy `frontend` dan `frontend-preview` bersamaan di VPS 2 GB.
+
+### Verifikasi setelah deploy (owner)
+
+- [ ] `https://<domain-frontend>/api/v1/health` merespons sukses (membuktikan rewrite → backend).
+- [ ] Tidak ada badge PREVIEW; `/admin/login` menampilkan form login.
+- [ ] Login admin berhasil, pengaturan acara terbuka, jadwal/harga/kuota diisi sesuai keputusan panitia.
+- [ ] Pendaftaran tetap **tertutup** (event DRAFT) sampai launch gates terpenuhi.
+- [ ] Uji email ke alamat panitia sendiri sebelum dibuka untuk peserta.
+
+Penyimpanan bukti transfer memakai volume `private-uploads` di atas; backup volume terpisah dari backup DB.
+
+## Panduan langkah demi langkah (owner)
+
+Semua langkah dijalankan owner di EasyPanel. Jangan menempel password/URL database ke chat. Centang tiap langkah;
+bila ada error, berhenti dan salin pesan error-nya (tanpa secret) untuk dianalisis.
+
+**Langkah 0 — Siapkan secret (di komputer sendiri, simpan di password manager)**
+
+- [ ] `SESSION_SECRET`: `openssl rand -base64 48`
+- [ ] `TICKET_ENCRYPTION_KEY`: `openssl rand -base64 32` (jangan pernah diganti setelah tiket terbit)
+- [ ] App Password Gmail untuk email pengirim (Akun Google → Keamanan → Verifikasi 2 langkah → Sandi aplikasi)
+- [ ] Password akun admin panitia (min. 12 karakter) dan, bila perlu, akun DEVELOPER + password developer terpisah
+- Tanpa OpenSSL: Git Bash di Windows sudah menyertakan `openssl`.
+
+**Langkah 1 — Role database (service `postgres` → Console, sekali saja)**
+
+Buka `psql` sebagai superuser, lalu buat role runtime (password diketik sendiri di console):
+
+```sql
+CREATE ROLE hipmi_runtime LOGIN PASSWORD '<password-runtime>';
+GRANT CONNECT ON DATABASE novara_hipmi TO hipmi_runtime;
+\c novara_hipmi
+GRANT USAGE ON SCHEMA public TO hipmi_runtime;
+-- Tabel/sequence yang nanti dibuat role migrasi otomatis bisa dipakai runtime:
+ALTER DEFAULT PRIVILEGES FOR ROLE <role_migrasi> IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hipmi_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE <role_migrasi> IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO hipmi_runtime;
+```
+
+`<role_migrasi>` = role pemilik database yang dipakai untuk migration (mis. user bawaan service postgres). Bila role
+runtime belum sempat dibuat, sementara boleh memakai role pemilik, tapi catat sebagai utang launch gate.
+
+**Langkah 2 — Backup**
+
+- [ ] Buat backup `novara_hipmi` (tab Backups service `postgres`, atau Console: `pg_dump -U <role> -d novara_hipmi -Fc -f /tmp/pra-migrasi.dump`
+  lalu unduh/salin ke luar container). Deploy pertama: database masih kosong, backup tetap dibuat sebagai titik kembali.
+
+**Langkah 3 — Service `backend`**
+
+- [ ] + Service → App `backend`; isi Source, Build, Volume dan Environment sesuai section **Service `backend`** di atas.
+  `DATABASE_URL` memakai role **runtime**.
+- [ ] Save semua tab → **Deploy**. Log build harus berakhir dengan `tsc` tanpa error.
+- [ ] Log runtime: `Backend listening on port 4000.` (query ke tabel belum jalan sampai langkah 4 selesai; itu wajar).
+
+**Langkah 4 — Migration (service `backend` → Console)**
+
+Jalankan dari folder aplikasi (default `/app`). URL role migrasi diketik tersembunyi agar tidak masuk riwayat shell:
+
+```sh
+printf 'URL role migrasi: '; stty -echo; read MIGRATION_URL; stty echo; echo
+HIPMI_ALLOW_PRODUCTION_DB=1 DATABASE_URL="$MIGRATION_URL" npm run db:status -w backend
+HIPMI_ALLOW_PRODUCTION_DB=1 DATABASE_URL="$MIGRATION_URL" npm run db:deploy -w backend
+HIPMI_ALLOW_PRODUCTION_DB=1 DATABASE_URL="$MIGRATION_URL" npm run db:status -w backend
+unset MIGRATION_URL
+```
+
+- [ ] `db:status` terakhir: *Database schema is up to date*.
+- [ ] Bila tabel dibuat sebelum `ALTER DEFAULT PRIVILEGES` (langkah 1), berikan hak sekali secara manual:
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO hipmi_runtime;` dan
+  `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO hipmi_runtime;`
+
+**Langkah 5 — Bootstrap event + akun admin (service `backend` → Console)**
+
+Memakai `DATABASE_URL` service (role runtime). Script akan meminta konfirmasi nama database lalu password (tidak tampil):
+
+```sh
+HIPMI_ALLOW_PRODUCTION_DB=1 ADMIN_EMAIL=<email-admin-panitia> npm run bootstrap:production -w backend
+```
+
+- [ ] Output: `Bootstrap selesai: event break-the-court-vol-1 dibuat (DRAFT, ...); akun ADMIN dibuat.`
+- [ ] Akun developer (opsional, untuk menu Metode pembayaran):
+  `HIPMI_ALLOW_PRODUCTION_DB=1 ADMIN_ROLE=DEVELOPER ADMIN_EMAIL=<email-dev> npm run bootstrap:production -w backend`
+  (event dilewati otomatis; isi password developer yang **berbeda**).
+- Bila console menolak input tersembunyi ("Terminal tidak interaktif"), isi password lewat variabel tersembunyi:
+  `printf 'Password: '; stty -echo; read ADMIN_PASSWORD; stty echo; echo; export ADMIN_PASSWORD`, tambahkan
+  `BOOTSTRAP_CONFIRM=novara_hipmi` pada perintah, lalu `unset ADMIN_PASSWORD` sesudahnya.
+- [ ] **Restart** service `backend`.
+
+**Langkah 6 — Service `frontend` (mode normal)**
+
+- [ ] + Service → App `frontend` sesuai section **Service `frontend` (mode normal)**; pastikan `BACKEND_INTERNAL_URL`
+  sudah terisi **sebelum** Deploy.
+- [ ] Domain: port 3000, HTTPS aktif. Bila domain berbeda dari yang diisi di `FRONTEND_ORIGIN`/`PUBLIC_SITE_URL`
+  backend, perbarui env backend lalu restart.
+- [ ] Log build: `Client Review Mode: OFF`.
+
+**Langkah 7 — Verifikasi dan isi data acara**
+
+- [ ] `https://<domain>/api/v1/health` sukses; halaman utama tanpa badge PREVIEW.
+- [ ] Login `/admin/login` dengan akun dari langkah 5.
+- [ ] Pengaturan acara: nama & jadwal, venue, technical meeting, benefit, prizepool, harga (Fun Match Rp175.000 dst.),
+  kuota, ukuran tim, rekening/QRIS pembayaran manual. Aktifkan kategori hanya setelah data disetujui panitia.
+- [ ] Uji pendaftaran memakai email panitia sendiri: instruksi pembayaran, unggah bukti, approve, tiket + email QR.
+  Data uji ini nyata di production: tandai dan batalkan/hapus lewat panel sebelum dibuka untuk umum.
+- [ ] Event tetap **DRAFT** sampai launch gates di bawah terpenuhi.
+
+Rollback: Deployments → redeploy commit sebelumnya. Migration tidak di-rollback otomatis: pulihkan dari backup
+langkah 2 bila skema rusak (konsultasikan dulu).
 
 ## Launch gates
 

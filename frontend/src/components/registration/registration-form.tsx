@@ -9,6 +9,7 @@ import { Alert, Skeleton } from "@/components/ui/feedback";
 import { TextField } from "@/components/ui/field";
 import { formatRupiah } from "@/lib/format";
 import { createRegistration, fetchMyRegistration } from "@/lib/registrations";
+import { AmountRows } from "./amount-rows";
 import { PaymentSection } from "./payment-section";
 
 export interface RegistrationCategory {
@@ -16,6 +17,8 @@ export interface RegistrationCategory {
   title: string;
   description: string;
   priceIdr: number;
+  /** Flat admin fee per registration, shown only in the payment breakdown (0 = none). */
+  adminFeeIdr: number;
   teamSize: number | null;
   remaining: number;
   benefits: Array<{ label: string; quantity: number }>;
@@ -292,9 +295,21 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
                 {DELEGATIONS.find((option) => option.value === form.delegationType)?.label} · {form.institution.trim()}
               </dd>
             </div>
+            {category.adminFeeIdr > 0 ? (
+              <>
+                <div>
+                  <dt>Harga tiket {isTeam ? "(per tim)" : "(per orang)"}</dt>
+                  <dd>{formatRupiah(category.priceIdr)}</dd>
+                </div>
+                <div>
+                  <dt>Biaya admin</dt>
+                  <dd>{formatRupiah(category.adminFeeIdr)}</dd>
+                </div>
+              </>
+            ) : null}
             <div className="reg-summary-total">
-              <dt>Biaya {isTeam ? "per tim" : "per orang"}</dt>
-              <dd>{formatRupiah(category.priceIdr)}</dd>
+              <dt>{category.adminFeeIdr > 0 ? "Total bayar" : `Biaya ${isTeam ? "per tim" : "per orang"}`}</dt>
+              <dd>{formatRupiah(category.priceIdr + category.adminFeeIdr)}</dd>
             </div>
           </dl>
           <p className="field-hint">Nominal final dihitung server saat pendaftaran dikirim. Data yang sudah dibayar tidak dapat diubah sendiri.</p>
@@ -355,6 +370,7 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
               <dt>Nomor registrasi</dt>
               <dd className="reg-ref">{result.publicRef}</dd>
             </div>
+            <AmountRows ticketPriceIdr={result.ticketPriceIdr} adminFeeIdr={result.adminFeeIdr} />
             <div>
               <dt>Total bayar</dt>
               <dd>{formatRupiah(result.amountIdr)}</dd>

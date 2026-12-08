@@ -49,6 +49,10 @@ function guardPrismaCommand() {
 
 guardPrismaCommand();
 
+// Offline commands (generate/validate/format) never connect; let them run during a deploy build
+// even when DATABASE_URL is not injected into the build environment.
+const offlineWithoutUrl = isOfflinePrismaCommand(process.argv.slice(2)) && !process.env.DATABASE_URL;
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
@@ -56,6 +60,6 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts"
   },
   datasource: {
-    url: env("DATABASE_URL")
+    url: offlineWithoutUrl ? "postgresql://offline@localhost:5432/offline" : env("DATABASE_URL")
   }
 });

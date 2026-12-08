@@ -36,7 +36,7 @@ const listSelect = {
   confirmedAt: true,
   category: { select: { type: true, title: true } },
   teamMembers: { orderBy: { sortOrder: "asc" as const }, select: { name: true } },
-  paymentAttempts: { where: { status: "PENDING_VERIFICATION" as const }, take: 1, select: { id: true } },
+  paymentAttempts: { orderBy: { createdAt: "desc" as const }, select: { id: true, status: true, amountIdr: true } },
   ticket: { select: { attendance: { select: { id: true } } } }
 } as const;
 
@@ -56,7 +56,8 @@ type ListRow = {
   confirmedAt: Date | null;
   category: { type: "TOURNAMENT" | "FUN_MATCH"; title: string };
   teamMembers: Array<{ name: string }>;
-  paymentAttempts: Array<{ id: string }>;
+  /** Newest first. */
+  paymentAttempts: Array<{ id: string; status: string; amountIdr: number }>;
   ticket: { attendance: { id: string } | null } | null;
 };
 
@@ -64,7 +65,7 @@ export function stageOf(row: Pick<ListRow, "status" | "reservationExpiresAt" | "
   if (row.status === "CANCELLED") return "CANCELLED";
   if (row.status === "CONFIRMED") return row.ticket?.attendance ? "CHECKED_IN" : "CONFIRMED";
   if (row.status === "EXPIRED") return "EXPIRED";
-  if (row.status === "NEEDS_REVIEW" || row.paymentAttempts.length > 0) return "AWAITING_REVIEW";
+  if (row.status === "NEEDS_REVIEW" || row.paymentAttempts.some((attempt) => attempt.status === "PENDING_VERIFICATION")) return "AWAITING_REVIEW";
   if (row.reservationExpiresAt && row.reservationExpiresAt <= now) return "EXPIRED";
   return "AWAITING_PAYMENT";
 }
@@ -81,7 +82,8 @@ function toItem(row: ListRow, now: Date): ParticipantListItem {
     delegationType: row.delegationType,
     institution: row.institution,
     members: row.teamMembers.map((member) => member.name),
-    amountIdr: row.priceSnapshotIdr,
+    // Total incl. admin fee (payment attempt amount); ticket price only for legacy rows without one.
+    amountIdr: row.paymentAttempts[0]?.amountIdr ?? row.priceSnapshotIdr,
     paymentMode: row.modeSnapshot,
     createdAt: row.createdAt.toISOString(),
     reservationExpiresAt: row.reservationExpiresAt?.toISOString() ?? null,
@@ -223,8 +225,7 @@ export class ParticipantService {
     });
     if (!row) return null;
     const now = this.now();
-    const underReview = row.paymentAttempts.filter((attempt) => attempt.status === "PENDING_VERIFICATION").map((attempt) => ({ id: attempt.id }));
-    const item = toItem({ ...row, paymentAttempts: underReview }, now);
+    const item = toItem(row, now);
     return {
       ...item,
       payments: row.paymentAttempts.map((attempt) => ({

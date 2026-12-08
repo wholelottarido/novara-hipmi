@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import type { EventScheduleView } from "@hipmi/contracts";
 import type { Database } from "../../infrastructure/prisma.js";
 import { readSchedule, scheduleSelect } from "../event-settings/event-settings.js";
+import { registrationAmounts } from "../registrations/amounts.js";
 import { guestPayload, ticketPayload, type TicketCrypto } from "../tickets/ticket-crypto.js";
 import type { MailMessage } from "./mail-transport.js";
 
@@ -141,7 +142,7 @@ export class EmailRenderer {
         paymentAttempts: {
           orderBy: { createdAt: "desc" },
           take: 1,
-          select: { status: true, proofs: { orderBy: { version: "desc" }, take: 1, select: { status: true, rejectionReason: true } } }
+          select: { status: true, amountIdr: true, proofs: { orderBy: { version: "desc" }, take: 1, select: { status: true, rejectionReason: true } } }
         }
       }
     });
@@ -160,6 +161,10 @@ export class EmailRenderer {
 
     if (row.kind === "REGISTRATION_CONFIRMATION") {
       const deadline = registration.reservationExpiresAt;
+      const amounts = registrationAmounts(registration.priceSnapshotIdr, registration.paymentAttempts[0]?.amountIdr);
+      const feeRows: Array<[string, string]> = amounts.adminFeeIdr > 0
+        ? [["Harga tiket", rupiah(amounts.ticketPriceIdr)], ["Biaya admin", rupiah(amounts.adminFeeIdr)]]
+        : [];
       return {
         message: {
           to: registration.email,
@@ -172,14 +177,15 @@ export class EmailRenderer {
             intro: `Halo ${escapeHtml(registration.contactName)}, slot untuk <b>${escapeHtml(registration.event.title)}</b> sudah kami tahan. Selesaikan pembayaran agar slot tidak dilepas.`,
             rows: [
               ...baseRows,
-              ["Total bayar", `<span style="font:900 20px/1 ${DISPLAY};color:#233bc5">${rupiah(registration.priceSnapshotIdr)}</span>`],
+              ...feeRows,
+              ["Total bayar", `<span style="font:900 20px/1 ${DISPLAY};color:#233bc5">${rupiah(amounts.amountIdr)}</span>`],
               ["Bayar sebelum", deadline ? escapeHtml(wib(deadline)) : "-"],
               ...scheduleRows(schedule, { meeting: true })
             ],
             button: { label: "Lihat instruksi & unggah bukti", href: link },
             footer: lookupHint(registration.publicRef)
           }),
-          text: `Pendaftaran ${registration.publicRef} diterima. Total ${rupiah(registration.priceSnapshotIdr)}. Bayar sebelum ${deadline ? wib(deadline) : "-"}. ${scheduleLine(schedule, { meeting: true })} Instruksi & unggah bukti: ${link}`,
+          text: `Pendaftaran ${registration.publicRef} diterima. Total ${rupiah(amounts.amountIdr)}${amounts.adminFeeIdr > 0 ? ` (tiket ${rupiah(amounts.ticketPriceIdr)} + biaya admin ${rupiah(amounts.adminFeeIdr)})` : ""}. Bayar sebelum ${deadline ? wib(deadline) : "-"}. ${scheduleLine(schedule, { meeting: true })} Instruksi & unggah bukti: ${link}`,
           attachments: []
         }
       };

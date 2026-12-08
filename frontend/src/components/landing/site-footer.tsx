@@ -1,3 +1,4 @@
+import { Instagram, Linkedin, Mail } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { EVENT_NAME, POWERED_BY_LOGO, PRESENTER_LOGOS } from "@/lib/brand";
@@ -12,7 +13,14 @@ export function SiteFooter() {
           <p className="footer-mark">{EVENT_NAME}</p>
           <p className="footer-meta">HIPMI PT UNJ / 2026 · © 2026 HIPMI PT UNJ × Novara</p>
         </div>
-        <p className="footer-note">Informasi resmi acara diumumkan melalui halaman ini.</p>
+        <div className="footer-contact">
+          <p className="footer-tagline">Pengusaha Pejuang, Pejuang Pengusaha</p>
+          <ul className="footer-contact-list" aria-label="Kontak panitia">
+            <li><a href="mailto:hipmiptunj2026@gmail.com"><Mail aria-hidden="true" />hipmiptunj2026@gmail.com</a></li>
+            <li><a href="https://www.instagram.com/hipmi_unj/" target="_blank" rel="noopener noreferrer"><Instagram aria-hidden="true" />@hipmi_unj<span className="sr-only"> di Instagram</span></a></li>
+            <li><span><Linkedin aria-hidden="true" />HIPMI PT UNJ<span className="sr-only"> di LinkedIn</span></span></li>
+          </ul>
+        </div>
         {PREVIEW_MODE ? <span className="footer-admin" aria-hidden="true" /> : <Link className="footer-admin" href="/admin/login">Masuk panitia</Link>}
       </div>
       <div className="shell footer-partners">

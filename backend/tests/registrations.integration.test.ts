@@ -90,6 +90,20 @@ describe.skipIf(!url)("registration against PostgreSQL (test database)", () => {
     await db?.$disconnect();
   });
 
+  it("adds the event's admin fee to the payment amount, snapshots it, and keeps the ticket price separate", async () => {
+    await db.event.update({ where: { id: eventId }, data: { publishedContent: { adminFeeIdr: 5000 } } });
+    const { view } = await service.create(parse(funBody({ priceIdr: 1, adminFeeIdr: 0 }), "fee@example.test"));
+    expect(view).toMatchObject({ amountIdr: 180000, ticketPriceIdr: 175000, adminFeeIdr: 5000 });
+    const row = await db.registration.findFirstOrThrow({ where: { publicRef: view.publicRef }, include: { paymentAttempts: true } });
+    expect(row.priceSnapshotIdr).toBe(175000);
+    expect(row.paymentAttempts).toMatchObject([{ amountIdr: 180000 }]);
+
+    // A later fee change never alters an existing registration.
+    await db.event.update({ where: { id: eventId }, data: { publishedContent: { adminFeeIdr: 10000 } } });
+    const status = await service.statusByToken(view.accessToken);
+    expect(status).toMatchObject({ amountIdr: 180000, ticketPriceIdr: 175000, adminFeeIdr: 5000 });
+  });
+
   it("snapshots server price and mode, stores only the token hash, and opens a pending manual attempt", async () => {
     const body = tournamentBody({ priceIdr: 1, amountIdr: 1 }); // tampering fields are ignored
     const { view, created } = await service.create(parse(body, "perwakilan@example.test"));

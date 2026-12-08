@@ -57,11 +57,16 @@ describe("computeAvailability", () => {
   it("reads shared extras from publishedContent, falling back to category benefits", () => {
     expect(readEventExtras({ notice: "x", benefits: [{ label: "Snack", quantity: 1 }, { bad: true }], tournamentPrize: "Rp1.500.000 + medali" })).toEqual({
       benefits: [{ label: "Snack", quantity: 1 }],
-      tournamentPrize: "Rp1.500.000 + medali"
+      tournamentPrize: "Rp1.500.000 + medali",
+      adminFeeIdr: 0
     });
+    expect(readEventExtras({ adminFeeIdr: 5000 }).adminFeeIdr).toBe(5000);
+    expect(readEventExtras({ adminFeeIdr: -1 }).adminFeeIdr).toBe(0);
+    expect(readEventExtras({ adminFeeIdr: "5000" }).adminFeeIdr).toBe(0);
     expect(readEventExtras(null, [{ benefits: [{ label: "Jersey", quantity: 1 }] }, { benefits: [{ label: "jersey", quantity: 2 }, { label: "Snack", quantity: 1 }] }])).toEqual({
       benefits: [{ label: "Jersey", quantity: 1 }, { label: "Snack", quantity: 1 }],
-      tournamentPrize: ""
+      tournamentPrize: "",
+      adminFeeIdr: 0
     });
   });
 });
@@ -86,7 +91,7 @@ const CATEGORY: AdminCategoryView = {
 class MemoryEventSettings implements EventSettingsRepository {
   status: EventStatusName = "DRAFT";
   category: AdminCategoryView = { ...CATEGORY };
-  extras: EventExtras = { benefits: [], tournamentPrize: "" };
+  extras: EventExtras = { benefits: [], tournamentPrize: "", adminFeeIdr: 0 };
   schedule: EventScheduleView = { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false };
   read(): Promise<AdminEventSettingsView> {
     return Promise.resolve({
@@ -113,7 +118,7 @@ class MemoryEventSettings implements EventSettingsRepository {
   }
   updateEventExtras(input: EventExtrasUpdateRequest) {
     const before = this.extras;
-    this.extras = { benefits: input.benefits, tournamentPrize: input.tournamentPrize };
+    this.extras = { benefits: input.benefits, tournamentPrize: input.tournamentPrize, adminFeeIdr: input.adminFeeIdr ?? 0 };
     return Promise.resolve({ before, after: this.extras });
   }
 }

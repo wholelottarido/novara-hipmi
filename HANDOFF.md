@@ -1,10 +1,17 @@
 # Current Handoff — HIPMI Padel × Novara
 
-- **Last updated:** 2026-12-07, Asia/Jakarta
+- **Last updated:** 2026-12-08, Asia/Jakarta
 - **Last agent:** Claude Code
 - **Branch:** `main`; commit awal disiapkan untuk remote `origin` https://github.com/wholelottarido/novara-hipmi.git (2026-12-06)
 - **Current phase:** Fondasi Fase 1–4 selesai; siap masuk Fase 5 (registrasi)
 - **Status:** IN_PROGRESS — Ringkasan (F08-T01), Peserta & Tiket (F08-T02), scanner (F09-T01) DONE 2026-12-07; OWN-1207-2 benefit bersama + prizepool DONE; OWN-1207-12 jadwal + countdown DONE; OWN-1207-1 rename BREAK THE COURT: VOLUME 1 DONE; berikutnya berikutnya penukaran benefit (F09-T03) / CSV (F09-T04)
+
+## Terbaru 2026-12-08
+
+- OWN-1207-3 kontak footer DONE (dengan ikon). F12-T01/T02 IN_PROGRESS: konfigurasi `backend` + `frontend` normal ditulis di DEPLOYMENT_GUIDE.md, script `build:backend`/`start:backend` ditambahkan, belum dideploy.
+- Biaya admin per pendaftaran DONE 2026-12-08 (diatur di Pengaturan acara; tampil di langkah Periksa/Bayar + /tiket; nilai di DB dev belum diisi).
+- Bootstrap production DONE (kode + tes lokal): `npm run bootstrap:production -w backend`, belum pernah dijalankan ke production.
+- Tindakan berikutnya: owner commit/push, lalu menjalankan "Panduan langkah demi langkah (owner)" di DEPLOYMENT_GUIDE.md (langkah 0–7); agent mendampingi tanpa mengakses production.
 
 ## Completed and verified
 

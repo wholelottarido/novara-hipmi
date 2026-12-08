@@ -10,6 +10,7 @@ import { TextField } from "@/components/ui/field";
 import type { ApiResult } from "@/lib/api";
 import { TENTATIVE_NOTE, formatEventDay, formatEventHours, formatMeeting } from "@/lib/event-schedule";
 import { formatRupiah } from "@/lib/format";
+import { AmountRows } from "./amount-rows";
 import { PaymentSection } from "./payment-section";
 import { ACCESS_FRAGMENT, exchangeAccessToken, fetchMyRegistration, forgetRegistration, lookupRegistration } from "@/lib/registrations";
 import { TicketCard } from "./ticket-card";
@@ -161,6 +162,7 @@ export function TicketStatus() {
             {data.institution ? ` · ${data.institution}` : ""}
           </dd>
         </div>
+        <AmountRows ticketPriceIdr={data.ticketPriceIdr} adminFeeIdr={data.adminFeeIdr} />
         <div className="reg-summary-total">
           <dt>Total bayar</dt>
           <dd>{formatRupiah(data.amountIdr)}</dd>

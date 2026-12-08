@@ -18,9 +18,10 @@ import type { Database } from "../../infrastructure/prisma.js";
 import { PROOF_MAX_BYTES } from "@hipmi/contracts";
 import type { PrivateStorage } from "../../infrastructure/private-storage.js";
 import { detectProofKind } from "../../infrastructure/private-storage.js";
-import { computeAvailability, readSchedule, scheduleSelect, slotHoldingWhere } from "../event-settings/event-settings.js";
+import { computeAvailability, readEventExtras, readSchedule, scheduleSelect, slotHoldingWhere } from "../event-settings/event-settings.js";
 import { readManualBank, readManualQris } from "../payment-settings/payment-settings.js";
 import { ticketPayload, type TicketCrypto } from "../tickets/ticket-crypto.js";
+import { registrationAmounts } from "./amounts.js";
 
 export interface RegistrationServiceOptions {
   db: Database;
@@ -99,7 +100,7 @@ export class RegistrationService {
       return await this.db.$transaction(async (tx) => {
         const event = await tx.event.findFirst({
           orderBy: { createdAt: "desc" },
-          select: { id: true, status: true, registrationOpenAt: true, registrationCloseAt: true, paymentSettings: { select: { activeMode: true } } }
+          select: { id: true, status: true, registrationOpenAt: true, registrationCloseAt: true, publishedContent: true, paymentSettings: { select: { activeMode: true } } }
         });
         const category = event
           ? await tx.category.findFirst({ where: { eventId: event.id, type: input.categoryType }, select: { id: true, title: true, priceIdr: true, quota: true, teamSize: true, active: true } })
@@ -143,6 +144,9 @@ export class RegistrationService {
           members = input.members;
         }
 
+        // Server-side total: ticket price (snapshot) + the event's flat admin fee at this moment.
+        const adminFeeIdr = readEventExtras(event.publishedContent).adminFeeIdr;
+        const amountIdr = category.priceIdr + adminFeeIdr;
         const expiresAt = new Date(now.getTime() + this.holdMs);
         const registration = await tx.registration.create({
           data: {
@@ -161,7 +165,7 @@ export class RegistrationService {
             accessTokenHash: hashAccessToken(accessToken),
             idempotencyKey: input.idempotencyKey,
             teamMembers: { create: members.map((name, index) => ({ name, sortOrder: index })) },
-            paymentAttempts: { create: { provider: mode, amountIdr: category.priceIdr, status: "PENDING_PAYMENT", expiresAt } }
+            paymentAttempts: { create: { provider: mode, amountIdr, status: "PENDING_PAYMENT", expiresAt } }
           },
           select: { id: true, publicRef: true, status: true }
         });
@@ -177,7 +181,9 @@ export class RegistrationService {
             accessToken,
             status: registration.status,
             category: { type: input.categoryType, title: category.title },
-            amountIdr: category.priceIdr,
+            amountIdr,
+            ticketPriceIdr: category.priceIdr,
+            adminFeeIdr,
             paymentMode: mode,
             reservationExpiresAt: expiresAt.toISOString()
           }
@@ -205,7 +211,8 @@ export class RegistrationService {
         modeSnapshot: true,
         reservationExpiresAt: true,
         accessTokenHash: true,
-        category: { select: { type: true, title: true } }
+        category: { select: { type: true, title: true } },
+        paymentAttempts: { select: { amountIdr: true }, orderBy: { createdAt: "asc" }, take: 1 }
       }
     });
     if (!existing) return null;
@@ -220,7 +227,7 @@ export class RegistrationService {
         accessToken,
         status: existing.status,
         category: { type: existing.category.type, title: existing.category.title },
-        amountIdr: existing.priceSnapshotIdr,
+        ...registrationAmounts(existing.priceSnapshotIdr, existing.paymentAttempts[0]?.amountIdr),
         paymentMode: existing.modeSnapshot,
         reservationExpiresAt: existing.reservationExpiresAt?.toISOString() ?? null
       }
@@ -256,6 +263,7 @@ export class RegistrationService {
           select: {
             status: true,
             expiresAt: true,
+            amountIdr: true,
             proofs: { select: { version: true, status: true, uploadedAt: true, originalName: true, rejectionReason: true }, orderBy: { version: "desc" }, take: 1 }
           },
           orderBy: { createdAt: "desc" },
@@ -282,7 +290,7 @@ export class RegistrationService {
       email: row.email,
       delegationType: row.delegationType,
       institution: row.institution,
-      amountIdr: row.priceSnapshotIdr,
+      ...registrationAmounts(row.priceSnapshotIdr, payment?.amountIdr),
       paymentMode: row.modeSnapshot,
       payment: payment ? { status: payment.status, expiresAt: payment.expiresAt?.toISOString() ?? null } : null,
       reservationExpiresAt: row.reservationExpiresAt?.toISOString() ?? null,

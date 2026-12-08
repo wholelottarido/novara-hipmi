@@ -182,9 +182,11 @@ export type CategoryUpdateRequest = z.infer<typeof categoryUpdateRequestSchema>;
 export const eventExtrasUpdateRequestSchema = z.object({
   benefits: z.array(categoryBenefitInputSchema).max(10, "Maksimal 10 benefit."),
   tournamentPrize: z.string().trim().max(120, "Prizepool maksimal 120 karakter."),
+  /** Flat admin/service fee per registration, added to the ticket price at checkout (0 = none). */
+  adminFeeIdr: z.number().int("Biaya admin harus bilangan bulat rupiah.").min(0, "Biaya admin tidak boleh negatif.").max(1_000_000, "Biaya admin terlalu besar.").default(0),
   expectedUpdatedAt: z.iso.datetime()
 });
-export type EventExtrasUpdateRequest = z.infer<typeof eventExtrasUpdateRequestSchema>;
+export type EventExtrasUpdateRequest = z.input<typeof eventExtrasUpdateRequestSchema>;
 
 /**
  * Event date/time/venue. While `confirmed` is false the date is a placeholder announced as
@@ -258,6 +260,8 @@ export interface AdminEventSettingsView {
     benefits: Array<{ label: string; quantity: number }>;
     /** Empty string = not announced yet. */
     tournamentPrize: string;
+    /** Flat fee per registration added at checkout (0 = none). */
+    adminFeeIdr: number;
     schedule: EventScheduleView;
   };
   categories: AdminCategoryView[];
@@ -268,7 +272,7 @@ export type PublicEventView =
   | { published: false; schedule?: EventScheduleView }
   | {
       published: true;
-      event: { slug: string; title: string; status: Exclude<EventStatusName, "DRAFT">; schedule: EventScheduleView };
+      event: { slug: string; title: string; status: Exclude<EventStatusName, "DRAFT">; schedule: EventScheduleView; adminFeeIdr: number };
       categories: Array<
         CategoryAvailability & {
           type: "TOURNAMENT" | "FUN_MATCH";
@@ -320,7 +324,10 @@ export interface RegistrationCreatedView {
   accessToken: string;
   status: string;
   category: { type: "TOURNAMENT" | "FUN_MATCH"; title: string };
+  /** Total to pay = ticketPriceIdr + adminFeeIdr (server snapshot). */
   amountIdr: number;
+  ticketPriceIdr: number;
+  adminFeeIdr: number;
   paymentMode: "MANUAL" | "MIDTRANS";
   reservationExpiresAt: string | null;
 }
@@ -339,7 +346,10 @@ export interface RegistrationStatusView {
   email: string;
   delegationType: "HIPMI_PT" | "EXTERNAL";
   institution: string | null;
+  /** Total to pay = ticketPriceIdr + adminFeeIdr (server snapshot). */
   amountIdr: number;
+  ticketPriceIdr: number;
+  adminFeeIdr: number;
   paymentMode: "MANUAL" | "MIDTRANS";
   payment: { status: string; expiresAt: string | null } | null;
   reservationExpiresAt: string | null;

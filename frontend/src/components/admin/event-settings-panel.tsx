@@ -411,11 +411,12 @@ function CategoryEditor({
   );
 }
 
-type ExtrasDraft = { benefits: Array<{ label: string; quantity: string }>; prize: string };
+type ExtrasDraft = { benefits: Array<{ label: string; quantity: string }>; prize: string; adminFee: string };
 
 const toExtrasDraft = (event: AdminEventSettingsView["event"]): ExtrasDraft => ({
   benefits: event.benefits.map((benefit) => ({ label: benefit.label, quantity: String(benefit.quantity) })),
-  prize: event.tournamentPrize
+  prize: event.tournamentPrize,
+  adminFee: event.adminFeeIdr > 0 ? String(event.adminFeeIdr) : ""
 });
 
 /** One benefit list for both categories + the Mini Tournament-only prize pool (OWN-1207-2). */
@@ -464,6 +465,7 @@ function ExtrasEditor({
       {
         benefits: draft.benefits.map((benefit) => ({ label: benefit.label, quantity: Math.max(1, Number(benefit.quantity || 1)) })),
         tournamentPrize: draft.prize,
+        adminFeeIdr: Number(draft.adminFee || 0),
         expectedUpdatedAt: event.updatedAt
       },
       csrfToken
@@ -487,7 +489,7 @@ function ExtrasEditor({
       <div className="payment-mode-head">
         <div>
           <p className="eyebrow">Berlaku untuk semua kategori</p>
-          <h2 id="extras-title" className="payment-mode-title">Benefit & prizepool</h2>
+          <h2 id="extras-title" className="payment-mode-title">Benefit, prizepool & biaya admin</h2>
         </div>
       </div>
 
@@ -535,6 +537,23 @@ function ExtrasEditor({
         error={errors.tournamentPrize}
       />
 
+      <TextField
+        label="Biaya admin (per pendaftaran)"
+        inputMode="numeric"
+        value={draft.adminFee}
+        onChange={(changeEvent) => {
+          setDraft((current) => ({ ...current, adminFee: digits(changeEvent.target.value).slice(0, 7) }));
+          setErrors((current) => ({ ...current, adminFeeIdr: undefined }));
+          setFormError(null);
+        }}
+        hint={
+          Number(draft.adminFee || 0) > 0
+            ? `${formatRupiah(Number(draft.adminFee))} ditambahkan ke harga tiket di halaman pembayaran. Pendaftar sebelumnya tidak berubah.`
+            : "Rupiah, tanpa titik. Kosong = tanpa biaya admin. Hanya tampil saat pembayaran, bukan di kartu harga."
+        }
+        error={errors.adminFeeIdr}
+      />
+
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
 
       <div className="settings-footer">
@@ -546,7 +565,7 @@ function ExtrasEditor({
             Batalkan
           </Button>
           <Button variant="primary" type="submit" disabled={!dirty} loading={saving} loadingText="Menyimpan…">
-            Simpan benefit & prizepool
+            Simpan perubahan
           </Button>
         </div>
       </div>

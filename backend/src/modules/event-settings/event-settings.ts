@@ -61,6 +61,8 @@ type Benefit = { label: string; quantity: number };
 export interface EventExtras {
   benefits: Benefit[];
   tournamentPrize: string;
+  /** Flat fee per registration added at checkout (0 = none). */
+  adminFeeIdr: number;
 }
 
 /**
@@ -84,7 +86,9 @@ export function readEventExtras(publishedContent: unknown, categories: Array<{ b
     for (const category of categories) for (const benefit of category.benefits) if (!seen.has(benefitKey(benefit.label))) seen.set(benefitKey(benefit.label), benefit);
     benefits = [...seen.values()];
   }
-  return { benefits, tournamentPrize: prize };
+  const fee = content.adminFeeIdr;
+  const adminFeeIdr = typeof fee === "number" && Number.isInteger(fee) && fee > 0 ? fee : 0;
+  return { benefits, tournamentPrize: prize, adminFeeIdr };
 }
 
 /**
@@ -141,7 +145,7 @@ export function toPublicView(view: AdminEventSettingsView | null): PublicEventVi
   if (view.event.status === "DRAFT") return { published: false, schedule: view.event.schedule };
   return {
     published: true,
-    event: { slug: view.event.slug, title: view.event.title, status: view.event.status, schedule: view.event.schedule },
+    event: { slug: view.event.slug, title: view.event.title, status: view.event.status, schedule: view.event.schedule, adminFeeIdr: view.event.adminFeeIdr },
     categories: view.categories.map((category) => ({
       type: category.type,
       title: category.title,
@@ -284,6 +288,7 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
         updatedAt: event.updatedAt.toISOString(),
         benefits: extras.benefits,
         tournamentPrize: extras.tournamentPrize,
+        adminFeeIdr: extras.adminFeeIdr,
         schedule: readSchedule(event)
       },
       categories: categories.map((category) => this.toView(category, event, used.get(category.id) ?? 0, now, extras))
@@ -395,13 +400,14 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
       const before = readEventExtras(event.publishedContent, categories);
       const after: EventExtras = {
         benefits: input.benefits.map((benefit) => ({ label: benefit.label, quantity: benefit.quantity })),
-        tournamentPrize: input.tournamentPrize
+        tournamentPrize: input.tournamentPrize,
+        adminFeeIdr: input.adminFeeIdr ?? 0
       };
 
       const content = event.publishedContent && typeof event.publishedContent === "object" && !Array.isArray(event.publishedContent) ? event.publishedContent : {};
       const updated = await tx.event.updateMany({
         where: { id: event.id, updatedAt: event.updatedAt },
-        data: { publishedContent: { ...content, benefits: after.benefits, tournamentPrize: after.tournamentPrize } }
+        data: { publishedContent: { ...content, benefits: after.benefits, tournamentPrize: after.tournamentPrize, adminFeeIdr: after.adminFeeIdr } }
       });
       if (updated.count !== 1) throw conflict();
 

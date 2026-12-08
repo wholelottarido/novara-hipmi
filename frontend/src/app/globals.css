@@ -319,6 +319,14 @@ h3 { font-size: clamp(1.5rem, 2.6vw, 2.25rem); }
 .footer-mark { margin: 0; font-family: var(--font-display); font-size: 1.25rem; }
 .footer-meta, .footer-note { margin: 0; font-size: 0.875rem; color: var(--color-on-dark-muted); }
 .footer-note { justify-self: center; text-align: center; max-width: 28rem; }
+.footer-contact { justify-self: center; display: grid; gap: var(--space-xs); justify-items: center; text-align: center; }
+.footer-tagline { margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--color-accent); }
+.footer-contact-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-md); margin: 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--color-on-dark-muted); }
+.footer-contact-list a { display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+.footer-contact-list a:hover { color: var(--color-accent); }
+.footer-contact-list > li > span { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.footer-contact-list a, .footer-contact-list > li > span { gap: 0.4rem; }
+.footer-contact-list svg { flex: none; width: 1rem; height: 1rem; color: var(--color-accent); }
 .footer-admin { justify-self: end; display: inline-flex; align-items: center; min-height: 2.75rem; font-size: 0.875rem; color: var(--color-on-dark-muted); }
 .footer-admin:hover { color: var(--color-accent); }
 .footer-partners { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-lg) var(--gap-columns); margin-top: var(--space-xl); padding-top: var(--space-lg); border-top: 0.0625rem solid color-mix(in srgb, var(--color-surface) 14%, transparent); }
@@ -909,6 +917,8 @@ a.admin-nav-item:not(.is-active):hover { background: rgb(255 255 255 / 0.08); co
   .steps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--space-2xl); }
   .footer-inner { grid-template-columns: minmax(0, 1fr) auto; }
   .footer-note { grid-column: 1 / -1; grid-row: 2; justify-self: start; text-align: left; }
+  .footer-contact { grid-column: 1 / -1; grid-row: 2; justify-self: start; justify-items: start; text-align: left; }
+  .footer-contact-list { justify-content: flex-start; }
 }
 
 /* Mobile */

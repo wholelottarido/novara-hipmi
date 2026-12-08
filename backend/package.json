@@ -18,6 +18,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "admin:create": "tsx prisma/create-admin.ts",
+    "bootstrap:production": "tsx prisma/bootstrap-production.ts",
     "smoke:auth": "tsx prisma/smoke-auth.ts"
   },
   "dependencies": {

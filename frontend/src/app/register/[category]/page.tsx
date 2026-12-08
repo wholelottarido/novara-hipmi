@@ -101,6 +101,7 @@ export default async function CategoryRegistrationPage({
                 title,
                 description: live.description,
                 priceIdr: live.priceIdr,
+                adminFeeIdr: publicEvent.published ? (publicEvent.event.adminFeeIdr ?? 0) : 0,
                 teamSize: live.teamSize,
                 remaining: live.remaining,
                 benefits: live.benefits

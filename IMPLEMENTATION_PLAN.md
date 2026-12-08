@@ -52,8 +52,8 @@ Latest explicit owner instruction takes priority, followed by `AGENTS.md`/`CLAUD
 | F11-T02 | Responsive, accessibility and visual QA | F04-T02,F11-T01 | Five viewport screenshots, keyboard and reduced-motion checks recorded | NOT_STARTED |
 | F11-T03 | Security and performance pass | F11-T01 | High findings fixed; LCP/CLS profile and limitations recorded | NOT_STARTED |
 | F12-T00 | Frontend client-review preview on EasyPanel | F04-T03 | `NEXT_PUBLIC_PREVIEW_MODE` works without backend; Railpack commands verified by clean-copy build/start; guide ready | DONE |
-| F12-T01 | EasyPanel Railpack service configs (no Docker) | F11-T03 | Frontend and backend services build from repo root with workspace-scoped installs; no Dockerfile/registry/Actions | NOT_STARTED |
-| F12-T02 | EasyPanel deployment guide | F12-T01 | Same-origin routing, internal DB, upload volume and controlled migration documented | NOT_STARTED |
+| F12-T01 | EasyPanel Railpack service configs (no Docker) | F11-T03 | Frontend and backend services build from repo root with workspace-scoped installs; no Dockerfile/registry/Actions | IN_PROGRESS |
+| F12-T02 | EasyPanel deployment guide | F12-T01 | Same-origin routing, internal DB, upload volume and controlled migration documented | IN_PROGRESS |
 | F12-T03 | Final handover and launch checklist | F12-T02 | Documentation matches source and all external launch gates are explicit | NOT_STARTED |
 
 ## Owner input 2026-12-07 (poster `docs/poster.jpeg`)
@@ -72,7 +72,7 @@ Fakta resmi dari poster (menggantikan nilai TBA terkait; tetap dapat diubah lewa
 |---|---|---|---|---|
 | OWN-1207-1 | Ganti nama acara menjadi **BREAK THE COURT: VOLUME 1** (keputusan owner 2026-12-07, menggantikan "BEYOND THE COURT"; dikerjakan setelah OWN-1207-12) | — | Hero, metadata, judul acara di tiket/email memakai nama baru | DONE (2026-12-07) |
 | OWN-1207-2 | Benefit sama untuk kedua kategori; prizepool khusus Mini Tournament | F08-T03 | Admin dapat mengisi prizepool khusus Tournament; kartu menampilkan benefit + prizepool | DONE (2026-12-07) |
-| OWN-1207-3 | Kontak footer sesuai poster | — | Email, Instagram, LinkedIn tampil di footer | NOT_STARTED |
+| OWN-1207-3 | Kontak footer sesuai poster | — | Email, Instagram, LinkedIn tampil di footer | DONE |
 | OWN-1207-4 | Logo dari `frontend/public/logos/` (tunggu upload owner): hapus background, taruh di header di samping "HIPMI PADEL", hapus logo buatan | upload owner | Logo transparan di header desktop/mobile; mark lama dihapus | DONE (2026-12-07): 4 logo penyelenggara (HIPMI PT UNJ, HIPMI Jaya, HIPMI PT Jaya, Skitraw Youth Dept) di header + footer "Presented by", Novara "Powered by" |
 | OWN-1207-5 | Hapus tamu (guest list) bila data salah | F09-T02 | Hanya tamu belum check-in; konfirmasi; audit; ADMIN/DEVELOPER | DONE |
 | OWN-1207-6 | Tamu yang sudah check-in juga bisa dihapus (keputusan owner, menggantikan aturan OWN-1207-5) | OWN-1207-5 | Hapus tamu + attendance dalam satu transaksi; audit tanpa nama menyimpan waktu check-in | DONE |
