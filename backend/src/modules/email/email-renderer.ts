@@ -4,9 +4,9 @@
  * Every participant-supplied value is HTML-escaped. Links open "Tiket saya" with the private access token.
  */
 import QRCode from "qrcode";
-import type { EventScheduleView } from "@hipmi/contracts";
+import { FOLLOW_ACCOUNTS, type EventScheduleView } from "@hipmi/contracts";
 import type { Database } from "../../infrastructure/prisma.js";
-import { readSchedule, scheduleSelect } from "../event-settings/event-settings.js";
+import { readEventExtras, readSchedule, scheduleSelect } from "../event-settings/event-settings.js";
 import { registrationAmounts } from "../registrations/amounts.js";
 import { guestPayload, ticketPayload, type TicketCrypto } from "../tickets/ticket-crypto.js";
 import type { MailMessage } from "./mail-transport.js";
@@ -174,7 +174,7 @@ export class EmailRenderer {
             preheader: `Slot ditahan sampai ${deadline ? wib(deadline) : "batas waktu"}.`,
             eyebrow: "Pendaftaran diterima",
             headline: "Slot kamu aman.",
-            intro: `Halo ${escapeHtml(registration.contactName)}, slot untuk <b>${escapeHtml(registration.event.title)}</b> sudah kami tahan. Selesaikan pembayaran agar slot tidak dilepas.`,
+            intro: `Halo ${escapeHtml(registration.contactName)}, slot untuk <b>${escapeHtml(registration.event.title)}</b> sudah kami tahan. Selesaikan pembayaran agar slot tidak dilepas.<br><br><b>Syarat:</b> follow Instagram ${FOLLOW_ACCOUNTS.map((account) => `<a href="${account.url}" style="color:#233bc5">${account.handle}</a>`).join(" dan ")}, lalu unggah screenshot-nya di halaman status sebelum mengunggah bukti transfer.`,
             rows: [
               ...baseRows,
               ...feeRows,
@@ -224,6 +224,14 @@ export class EmailRenderer {
       const qr = await QRCode.toBuffer(payload, { errorCorrectionLevel: "M", margin: 2, width: 480, color: { dark: "#101828", light: "#ffffff" } });
       const members = registration.teamMembers.length ? `<br><span style="font-weight:400;color:#5b6475">${registration.teamMembers.map((member) => escapeHtml(member.name)).join(" · ")}</span>` : "";
       const rows = [...baseRows.map(([label, value]): [string, string] => (label === "Tim" ? [label, value + members] : [label, value])), ...scheduleRows(schedule, { meeting: true })];
+      const groupUrl = readEventExtras(registration.event.publishedContent).whatsappGroups[registration.category.type];
+      const groupBlock = groupUrl
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0 0"><tr><td style="border:2px solid #233bc5;border-radius:10px;padding:16px">
+<p style="margin:0 0 6px;font:700 15px/1.4 ${BODY};color:#101828">Gabung grup WhatsApp peserta</p>
+<p style="margin:0 0 10px;font:400 14px/1.5 ${BODY};color:#5b6475">Info teknis, jadwal, dan pengumuman panitia dibagikan di grup ini.</p>
+<a href="${escapeHtml(groupUrl)}" style="font:700 15px/1.4 ${BODY};color:#233bc5">${escapeHtml(groupUrl)}</a>
+</td></tr></table>`
+        : "";
       return {
         message: {
           to: registration.email,
@@ -240,11 +248,11 @@ export class EmailRenderer {
 <img src="cid:ticket-qr" width="232" height="232" alt="QR tiket ${escapeHtml(registration.publicRef)}" style="display:block;border:8px solid #d0f544;border-radius:8px;background:#ffffff">
 <p style="margin:14px 0 0;font:900 20px/1 ${DISPLAY};letter-spacing:2px;color:#ffffff">${escapeHtml(registration.publicRef)}</p>
 <p style="margin:8px 0 0;font:400 13px/1.5 ${BODY};color:#e4e7ff">${registration.category.type === "TOURNAMENT" ? "Satu QR untuk satu tim." : "Satu QR untuk satu peserta."} Jangan bagikan QR ini.</p>
-</td></tr></table>`,
+</td></tr></table>${groupBlock}`,
             button: { label: "Buka tiket", href: link },
             footer: lookupHint(registration.publicRef)
           }),
-          text: `Pembayaran ${registration.publicRef} diterima. ${scheduleLine(schedule, { meeting: true })} Buka tiket QR: ${link}`,
+          text: `Pembayaran ${registration.publicRef} diterima. ${scheduleLine(schedule, { meeting: true })} Buka tiket QR: ${link}${groupUrl ? ` Grup WhatsApp peserta: ${groupUrl}` : ""}`,
           attachments: [{ filename: `tiket-${registration.publicRef}.png`, content: qr, contentType: "image/png", cid: "ticket-qr" }]
         }
       };

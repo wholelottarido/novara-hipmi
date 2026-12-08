@@ -192,20 +192,22 @@ model EventSchedule {
 }
 
 model Category {
-  id            String            @id @default(uuid()) @db.Uuid
-  eventId       String            @db.Uuid
-  type          CategoryType
-  title         String
-  description   String?
-  priceIdr      Int
-  quota         Int
-  teamSize      Int?
-  active        Boolean           @default(false)
-  createdAt     DateTime          @default(now()) @db.Timestamptz(6)
-  updatedAt     DateTime          @updatedAt @db.Timestamptz(6)
-  event         Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  benefits      CategoryBenefit[]
-  registrations Registration[]
+  id             String            @id @default(uuid()) @db.Uuid
+  eventId        String            @db.Uuid
+  type           CategoryType
+  title          String
+  description    String?
+  priceIdr       Int
+  /// Price for HIPMI PT UNJ members (delegationType HIPMI_PT); null = same as priceIdr. Never in the public view.
+  memberPriceIdr Int?
+  quota          Int
+  teamSize       Int?
+  active         Boolean           @default(false)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(6)
+  event          Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  benefits       CategoryBenefit[]
+  registrations  Registration[]
 
   @@unique([eventId, type])
   @@index([eventId, active])
@@ -248,6 +250,8 @@ model Registration {
   delegationType       DelegationType
   institution          String?
   teamName             String?
+  /// Contact WhatsApp number, normalized to 62xxxxxxxxx (null for registrations created before it was required).
+  whatsapp             String?
   status               RegistrationStatus  @default(PENDING)
   reservationExpiresAt DateTime?           @db.Timestamptz(6)
   accessTokenHash      String              @unique
@@ -262,6 +266,7 @@ model Registration {
   ticket               Ticket?
   benefitRedemptions   BenefitRedemption[]
   emailOutbox          EmailOutbox[]
+  followProofs         FollowProof[]
 
   @@index([eventId, status, reservationExpiresAt])
   @@index([categoryId, status])
@@ -301,6 +306,26 @@ model PaymentAttempt {
 
   @@index([registrationId, status])
   @@index([provider, status, createdAt])
+}
+
+/// Screenshot proving the participant follows a required Instagram account (one current file per account).
+model FollowProof {
+  id                String        @id @default(uuid()) @db.Uuid
+  registrationId    String        @db.Uuid
+  account           FollowAccount
+  privateStorageKey String        @unique
+  mimeType          String
+  sizeBytes         Int
+  sha256            String
+  uploadedAt        DateTime      @default(now()) @db.Timestamptz(6)
+  registration      Registration  @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@unique([registrationId, account])
+}
+
+enum FollowAccount {
+  HIPMI_PT_UNJ
+  SKITRAW
 }
 
 model PaymentProof {

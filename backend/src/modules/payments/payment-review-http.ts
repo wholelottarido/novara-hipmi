@@ -74,6 +74,35 @@ export function createPaymentReviewRouter(options: {
     file.stream.pipe(response);
   });
 
+  /** Streams an Instagram follow screenshot to an authorized admin (same protections as payment proofs). */
+  router.get("/follow-proofs/:id/file", requireAdmin(...REVIEW_ROLES), validate("params", attemptParams), async (request, response) => {
+    const { id } = request.params as { id: string };
+    const proof = await service.followProofFile(id);
+    if (!proof) throw new AppError({ status: 404, code: "PROOF_NOT_FOUND", message: "Screenshot tidak ditemukan." });
+    let file;
+    try {
+      file = await storage.open(proof.key);
+    } catch {
+      throw new AppError({ status: 404, code: "PROOF_FILE_MISSING", message: "File screenshot tidak ditemukan di penyimpanan." });
+    }
+    const session = request.adminSession as StoredAdminSession;
+    await audit.record({
+      actorId: session.admin.id,
+      eventType: "FOLLOW_PROOF_VIEWED",
+      entityType: "FollowProof",
+      entityId: id,
+      ...requestIdOf(request),
+      ipHash: hashClientIp(request, sessionSecret)
+    });
+    response.setHeader("Content-Type", proof.mimeType);
+    response.setHeader("Content-Length", String(file.size));
+    response.setHeader("Content-Disposition", `inline; filename="follow-${proof.account.toLowerCase()}.${proof.mimeType === "image/png" ? "png" : "jpg"}"`);
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+    response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    file.stream.pipe(response);
+  });
+
   router.post("/:id/approve", requireAdmin(...REVIEW_ROLES), validate("params", attemptParams), validate("body", paymentApproveRequestSchema), async (request, response) => {
     const session = request.adminSession as StoredAdminSession;
     const { id } = request.params as { id: string };

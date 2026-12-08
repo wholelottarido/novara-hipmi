@@ -91,9 +91,11 @@ export class PaymentReviewService {
               email: true,
               delegationType: true,
               institution: true,
+              whatsapp: true,
               createdAt: true,
               category: { select: { title: true, type: true } },
-              teamMembers: { select: { name: true }, orderBy: { sortOrder: "asc" } }
+              teamMembers: { select: { name: true }, orderBy: { sortOrder: "asc" } },
+              followProofs: { select: { id: true, account: true, uploadedAt: true }, orderBy: { account: "asc" } }
             }
           },
           proofs: {
@@ -137,8 +139,10 @@ export class PaymentReviewService {
         email: row.registration.email,
         delegationType: row.registration.delegationType,
         institution: row.registration.institution,
+        whatsapp: row.registration.whatsapp,
         createdAt: row.registration.createdAt.toISOString()
       },
+      followProofs: row.registration.followProofs.map((proof) => ({ id: proof.id, account: proof.account, uploadedAt: proof.uploadedAt.toISOString() })),
       proofs: row.proofs.map((proof) => ({ ...proof, uploadedAt: proof.uploadedAt.toISOString() }))
     }));
     return { items, matched, counts };
@@ -153,6 +157,12 @@ export class PaymentReviewService {
     return proof
       ? { key: proof.privateStorageKey, mimeType: proof.mimeType, originalName: proof.originalName, registrationId: proof.paymentAttempt.registrationId }
       : null;
+  }
+
+  /** Metadata needed to stream an Instagram follow screenshot to an authorized admin. */
+  async followProofFile(id: string): Promise<{ key: string; mimeType: string; account: string; registrationId: string } | null> {
+    const proof = await this.db.followProof.findUnique({ where: { id }, select: { privateStorageKey: true, mimeType: true, account: true, registrationId: true } });
+    return proof ? { key: proof.privateStorageKey, mimeType: proof.mimeType, account: proof.account, registrationId: proof.registrationId } : null;
   }
 
   /** Locks the attempt and checks that `proofId` is its latest proof and still pending. */

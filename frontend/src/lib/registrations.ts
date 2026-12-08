@@ -1,4 +1,4 @@
-import { PROOF_FILENAME_HEADER, type RegistrationCreateRequest, type RegistrationCreatedView, type RegistrationLookupRequest, type RegistrationStatusView, type RegistrationTicketView } from "@hipmi/contracts";
+import { PROOF_FILENAME_HEADER, type FollowAccountKey, type RegistrationCreateRequest, type RegistrationCreatedView, type RegistrationLookupRequest, type RegistrationStatusView, type RegistrationTicketView } from "@hipmi/contracts";
 import { apiRequest, type ApiResult } from "./api";
 
 /** Creates (or, on a double submit with the same idempotency key, returns) a registration. Sets the private cookie. */
@@ -30,6 +30,11 @@ export function uploadPaymentProof(file: File): Promise<ApiResult<RegistrationSt
     rawBody: file,
     headers: { [PROOF_FILENAME_HEADER]: encodeURIComponent(file.name) }
   });
+}
+
+/** Uploads the Instagram follow screenshot for one required account (replaces the previous one). */
+export function uploadFollowProof(account: FollowAccountKey, file: File): Promise<ApiResult<RegistrationStatusView>> {
+  return apiRequest<RegistrationStatusView>(`/registrations/me/follow-proof/${account}`, { method: "POST", rawBody: file });
 }
 
 /** "Tiket saya": registration number + registrant email → private cookie on this device. */

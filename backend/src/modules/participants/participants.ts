@@ -29,6 +29,7 @@ const listSelect = {
   email: true,
   delegationType: true,
   institution: true,
+  whatsapp: true,
   priceSnapshotIdr: true,
   modeSnapshot: true,
   createdAt: true,
@@ -49,6 +50,7 @@ type ListRow = {
   email: string;
   delegationType: "HIPMI_PT" | "EXTERNAL";
   institution: string | null;
+  whatsapp: string | null;
   priceSnapshotIdr: number;
   modeSnapshot: "MANUAL" | "MIDTRANS";
   createdAt: Date;
@@ -82,6 +84,7 @@ function toItem(row: ListRow, now: Date): ParticipantListItem {
     delegationType: row.delegationType,
     institution: row.institution,
     members: row.teamMembers.map((member) => member.name),
+    whatsapp: row.whatsapp,
     // Total incl. admin fee (payment attempt amount); ticket price only for legacy rows without one.
     amountIdr: row.paymentAttempts[0]?.amountIdr ?? row.priceSnapshotIdr,
     paymentMode: row.modeSnapshot,
@@ -220,6 +223,7 @@ export class ParticipantService {
             attendance: { select: { id: true, checkedInAt: true, checkedInBy: { select: { email: true } } } }
           }
         },
+        followProofs: { orderBy: { account: "asc" }, select: { id: true, account: true, uploadedAt: true } },
         emailOutbox: { orderBy: { createdAt: "desc" }, take: 20, select: { kind: true, status: true, createdAt: true, sentAt: true, lastError: true } }
       }
     });
@@ -228,6 +232,7 @@ export class ParticipantService {
     const item = toItem(row, now);
     return {
       ...item,
+      followProofs: row.followProofs.map((proof) => ({ id: proof.id, account: proof.account, uploadedAt: proof.uploadedAt.toISOString() })),
       payments: row.paymentAttempts.map((attempt) => ({
         id: attempt.id,
         provider: attempt.provider,

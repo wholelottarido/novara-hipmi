@@ -1,4 +1,6 @@
 import {
+  FOLLOW_PROOF_MIME_TYPES,
+  followAccountSchema,
   PROOF_FILENAME_HEADER,
   PROOF_MAX_BYTES,
   PROOF_MIME_TYPES,
@@ -63,7 +65,8 @@ export function createRegistrationRouter(options: {
   const cookieName = participantCookieName(options.secureCookies);
   const submitLimiter = options.submitLimiter ?? new FailureLimiter({ maxFailures: 10, windowMs: WINDOW_MS });
   const accessLimiter = options.accessLimiter ?? new FailureLimiter({ maxFailures: 20, windowMs: WINDOW_MS });
-  const uploadLimiter = options.uploadLimiter ?? new FailureLimiter({ maxFailures: 10, windowMs: WINDOW_MS });
+  // Two follow screenshots + transfer proof (+ retries) per participant; several may share one campus IP.
+  const uploadLimiter = options.uploadLimiter ?? new FailureLimiter({ maxFailures: 30, windowMs: WINDOW_MS });
   const lookupIpLimiter = options.lookupIpLimiter ?? new FailureLimiter({ maxFailures: 10, windowMs: WINDOW_MS });
   const lookupRefLimiter = options.lookupRefLimiter ?? new FailureLimiter({ maxFailures: 5, windowMs: 60 * 60 * 1000 });
   const cookieOptions = (): CookieOptions => ({
@@ -185,6 +188,38 @@ export function createRegistrationRouter(options: {
         ...requestIdOf(request),
         ipHash: hashClientIp(request, sessionSecret),
         newValues: { version: result.version, sizeBytes: bytes.length }
+      });
+      response.status(201).json({ data: await service.statusByToken(token) });
+    }
+  );
+
+  /** Instagram follow screenshot for one required account (replaces the previous one). */
+  router.post(
+    "/me/follow-proof/:account",
+    (request, _response, next) => {
+      const ipHash = hashClientIp(request, sessionSecret);
+      const decision = uploadLimiter.check(ipHash);
+      if (!decision.allowed) return next(rateLimited(decision.retryAfterMs));
+      uploadLimiter.recordFailure(ipHash);
+      next();
+    },
+    express.raw({ type: [...FOLLOW_PROOF_MIME_TYPES], limit: PROOF_MAX_BYTES }),
+    async (request, response) => {
+      const account = followAccountSchema.safeParse(request.params.account);
+      if (!account.success) throw new AppError({ status: 404, code: "NOT_FOUND", message: "Akun Instagram tidak dikenal." });
+      const token = readCookie(request, cookieName);
+      if (!token) throw new AppError({ status: 401, code: "NO_ACCESS", message: "Buka tautan status pribadi Anda untuk mengunggah bukti." });
+      const body: unknown = request.body;
+      const bytes = Buffer.isBuffer(body) ? body : Buffer.alloc(0);
+      const result = await service.uploadFollowProof({ token, account: account.data, bytes, declaredType: request.headers["content-type"] });
+      await audit.record({
+        actorId: null,
+        eventType: "FOLLOW_PROOF_UPLOADED",
+        entityType: "Registration",
+        entityId: result.registrationId,
+        ...requestIdOf(request),
+        ipHash: hashClientIp(request, sessionSecret),
+        newValues: { account: account.data, replaced: result.replaced, sizeBytes: bytes.length }
       });
       response.status(201).json({ data: await service.statusByToken(token) });
     }

@@ -1,7 +1,7 @@
 "use client";
 
-import { registrationLookupRequestSchema, type RegistrationStatusView } from "@hipmi/contracts";
-import { Search } from "lucide-react";
+import { formatWhatsapp, registrationLookupRequestSchema, type RegistrationStatusView } from "@hipmi/contracts";
+import { MessageCircle, Search } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -124,6 +124,17 @@ export function TicketStatus() {
 
       {data.status === "CONFIRMED" && data.ticket?.status === "ISSUED" ? <TicketCard /> : null}
 
+      {data.whatsappGroupUrl ? (
+        <a className="wa-group-card" href={data.whatsappGroupUrl} target="_blank" rel="noopener noreferrer">
+          <MessageCircle aria-hidden="true" />
+          <span>
+            <strong>Gabung grup WhatsApp peserta</strong>
+            <small>Info teknis, jadwal, dan pengumuman panitia dibagikan di grup ini.</small>
+          </span>
+          <span className="sr-only"> (buka WhatsApp di tab baru)</span>
+        </a>
+      ) : null}
+
       <dl className="reg-summary">
         <div>
           <dt>Jadwal acara</dt>
@@ -155,10 +166,16 @@ export function TicketStatus() {
           <dt>Email</dt>
           <dd>{data.email}</dd>
         </div>
+        {data.whatsapp ? (
+          <div>
+            <dt>WhatsApp</dt>
+            <dd>{formatWhatsapp(data.whatsapp)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Delegasi</dt>
           <dd>
-            {data.delegationType === "HIPMI_PT" ? "Anggota HIPMI PT" : "Eksternal"}
+            {data.delegationType === "HIPMI_PT" ? "Anggota HIPMI PT UNJ" : "Eksternal"}
             {data.institution ? ` · ${data.institution}` : ""}
           </dd>
         </div>

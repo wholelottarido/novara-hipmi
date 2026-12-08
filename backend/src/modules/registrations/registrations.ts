@@ -12,10 +12,10 @@
  * private link without ever storing the token (only its SHA-256 hash is stored).
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { RegistrationCreateRequest, RegistrationCreatedView, RegistrationStatusView, RegistrationTicketView } from "@hipmi/contracts";
+import type { FollowAccountKey, RegistrationCreateRequest, RegistrationCreatedView, RegistrationStatusView, RegistrationTicketView } from "@hipmi/contracts";
 import { AppError } from "../../http/app-error.js";
 import type { Database } from "../../infrastructure/prisma.js";
-import { PROOF_MAX_BYTES } from "@hipmi/contracts";
+import { FOLLOW_ACCOUNTS, PROOF_MAX_BYTES } from "@hipmi/contracts";
 import type { PrivateStorage } from "../../infrastructure/private-storage.js";
 import { detectProofKind } from "../../infrastructure/private-storage.js";
 import { computeAvailability, readEventExtras, readSchedule, scheduleSelect, slotHoldingWhere } from "../event-settings/event-settings.js";
@@ -36,6 +36,15 @@ export interface RegistrationServiceOptions {
 
 /** Attempt states in which a participant may (re)upload a transfer proof. */
 const UPLOADABLE_ATTEMPT = new Set(["PENDING_PAYMENT", "PENDING_VERIFICATION", "REJECTED"]);
+
+/** Upload time per required Instagram account (null = missing). */
+function followProofMap(rows: Array<{ account: FollowAccountKey; uploadedAt: Date }>): Record<FollowAccountKey, string | null> {
+  const map = Object.fromEntries(FOLLOW_ACCOUNTS.map((account) => [account.key, null])) as Record<FollowAccountKey, string | null>;
+  for (const row of rows) map[row.account] = row.uploadedAt.toISOString();
+  return map;
+}
+
+const allFollowed = (rows: Array<{ account: FollowAccountKey }>) => FOLLOW_ACCOUNTS.every((account) => rows.some((row) => row.account === account.key));
 
 function cleanFileName(name: string | undefined): string {
   let decoded = name ?? "";
@@ -103,7 +112,7 @@ export class RegistrationService {
           select: { id: true, status: true, registrationOpenAt: true, registrationCloseAt: true, publishedContent: true, paymentSettings: { select: { activeMode: true } } }
         });
         const category = event
-          ? await tx.category.findFirst({ where: { eventId: event.id, type: input.categoryType }, select: { id: true, title: true, priceIdr: true, quota: true, teamSize: true, active: true } })
+          ? await tx.category.findFirst({ where: { eventId: event.id, type: input.categoryType }, select: { id: true, title: true, priceIdr: true, memberPriceIdr: true, quota: true, teamSize: true, active: true } })
           : null;
         if (!event || !category) throw unavailable("REGISTRATION_CLOSED", "Pendaftaran kategori ini belum dibuka.");
 
@@ -144,9 +153,11 @@ export class RegistrationService {
           members = input.members;
         }
 
-        // Server-side total: ticket price (snapshot) + the event's flat admin fee at this moment.
+        // Server-side total: ticket price by delegation (HIPMI PT UNJ members may have their own price)
+        // + the event's flat admin fee at this moment. Both are snapshotted on the registration/attempt.
+        const ticketPriceIdr = input.delegationType === "HIPMI_PT" && category.memberPriceIdr ? category.memberPriceIdr : category.priceIdr;
         const adminFeeIdr = readEventExtras(event.publishedContent).adminFeeIdr;
-        const amountIdr = category.priceIdr + adminFeeIdr;
+        const amountIdr = ticketPriceIdr + adminFeeIdr;
         const expiresAt = new Date(now.getTime() + this.holdMs);
         const registration = await tx.registration.create({
           data: {
@@ -154,11 +165,12 @@ export class RegistrationService {
             eventId: event.id,
             categoryId: category.id,
             modeSnapshot: mode,
-            priceSnapshotIdr: category.priceIdr,
+            priceSnapshotIdr: ticketPriceIdr,
             contactName: input.contactName,
             email: input.email,
             delegationType: input.delegationType,
             institution: input.institution,
+            whatsapp: input.whatsapp,
             teamName: input.categoryType === "TOURNAMENT" ? input.teamName : null,
             status: "PENDING",
             reservationExpiresAt: expiresAt,
@@ -182,7 +194,7 @@ export class RegistrationService {
             status: registration.status,
             category: { type: input.categoryType, title: category.title },
             amountIdr,
-            ticketPriceIdr: category.priceIdr,
+            ticketPriceIdr,
             adminFeeIdr,
             paymentMode: mode,
             reservationExpiresAt: expiresAt.toISOString()
@@ -251,10 +263,12 @@ export class RegistrationService {
         email: true,
         delegationType: true,
         institution: true,
+        whatsapp: true,
         priceSnapshotIdr: true,
         modeSnapshot: true,
         reservationExpiresAt: true,
         createdAt: true,
+        followProofs: { select: { account: true, uploadedAt: true } },
         event: { select: { title: true, ...scheduleSelect, paymentSettings: { select: { manualBankConfig: true } } } },
         category: { select: { type: true, title: true } },
         teamMembers: { select: { name: true }, orderBy: { sortOrder: "asc" } },
@@ -300,7 +314,12 @@ export class RegistrationService {
       latestProof: proof
         ? { version: proof.version, status: proof.status, uploadedAt: proof.uploadedAt.toISOString(), originalName: proof.originalName, rejectionReason: proof.rejectionReason }
         : null,
-      canUploadProof: Boolean((instructions || qris) && payment && UPLOADABLE_ATTEMPT.has(payment.status)),
+      canUploadProof: Boolean((instructions || qris) && payment && UPLOADABLE_ATTEMPT.has(payment.status) && allFollowed(row.followProofs)),
+      whatsapp: row.whatsapp,
+      followProofs: followProofMap(row.followProofs),
+      canUploadFollowProof: row.status === "PENDING" && !expired,
+      whatsappGroupUrl:
+        row.status === "CONFIRMED" && row.ticket?.status === "ISSUED" ? readEventExtras(row.event.publishedContent).whatsappGroups[row.category.type] || null : null,
       ticket: row.ticket ? { status: row.ticket.status, issuedAt: row.ticket.issuedAt.toISOString() } : null
     };
   }
@@ -320,7 +339,8 @@ export class RegistrationService {
         modeSnapshot: true,
         reservationExpiresAt: true,
         event: { select: { paymentSettings: { select: { manualBankConfig: true } } } },
-        paymentAttempts: { select: { id: true, status: true }, orderBy: { createdAt: "desc" }, take: 1 }
+        paymentAttempts: { select: { id: true, status: true }, orderBy: { createdAt: "desc" }, take: 1 },
+        followProofs: { select: { account: true } }
       }
     });
     if (!registration) throw new AppError({ status: 401, code: "NO_ACCESS", message: "Buka tautan status pribadi Anda untuk mengunggah bukti." });
@@ -334,6 +354,9 @@ export class RegistrationService {
       throw unavailable("RESERVATION_EXPIRED", "Batas waktu pembayaran sudah lewat. Hubungi panitia atau daftar ulang bila slot masih tersedia.");
     }
     if (!UPLOADABLE_ATTEMPT.has(attempt.status)) throw unavailable("PROOF_NOT_ALLOWED", "Bukti belum bisa diunggah untuk pembayaran ini.");
+    if (!allFollowed(registration.followProofs)) {
+      throw unavailable("FOLLOW_PROOF_REQUIRED", "Unggah screenshot follow Instagram HIPMI PT UNJ dan SKITRAW terlebih dahulu.");
+    }
     const channels = registration.event.paymentSettings?.manualBankConfig;
     if (!readManualBank(channels) && !readManualQris(channels)) {
       throw unavailable("PAYMENT_NOT_CONFIGURED", "Rekening/QRIS resmi belum tersedia. Jangan bayar sebelum instruksi resmi tampil.");
@@ -376,6 +399,55 @@ export class RegistrationService {
       await this.storage.remove(stored.key);
       throw error;
     }
+  }
+
+  /**
+   * Screenshot proving the participant follows a required Instagram account. One current file per
+   * account (a re-upload replaces it) while the registration still awaits payment.
+   */
+  async uploadFollowProof(input: { token: string; account: FollowAccountKey; bytes: Buffer; declaredType: string | undefined }): Promise<{ registrationId: string; replaced: boolean }> {
+    if (!this.storage) throw new Error("Private storage belum dikonfigurasi.");
+    const registration = await this.db.registration.findUnique({
+      where: { accessTokenHash: hashAccessToken(input.token) },
+      select: { id: true, status: true, reservationExpiresAt: true }
+    });
+    if (!registration) throw new AppError({ status: 401, code: "NO_ACCESS", message: "Buka tautan status pribadi Anda untuk mengunggah bukti." });
+    if (registration.status === "CONFIRMED") throw unavailable("ALREADY_PAID", "Pembayaran ini sudah terverifikasi.");
+    if (registration.status !== "PENDING" || (registration.reservationExpiresAt && registration.reservationExpiresAt <= this.now())) {
+      throw unavailable("RESERVATION_EXPIRED", "Batas waktu pembayaran sudah lewat. Hubungi panitia atau daftar ulang bila slot masih tersedia.");
+    }
+    if (input.bytes.length === 0) throw new AppError({ status: 422, code: "PROOF_EMPTY", message: "Pilih screenshot follow Instagram." });
+    if (input.bytes.length > PROOF_MAX_BYTES) throw new AppError({ status: 413, code: "PAYLOAD_TOO_LARGE", message: "Ukuran file maksimal 5 MB." });
+    const kind = detectProofKind(input.bytes);
+    if (!kind || kind.mimeType === "application/pdf" || (input.declaredType && input.declaredType.split(";")[0]?.trim() !== kind.mimeType)) {
+      throw new AppError({ status: 422, code: "PROOF_TYPE_INVALID", message: "Screenshot harus berupa gambar PNG/JPG yang valid." });
+    }
+
+    const stored = await this.storage.saveFollowProof(input.bytes, kind);
+    let previousKey: string | null = null;
+    try {
+      await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Registration" WHERE id = ${registration.id}::uuid FOR UPDATE`;
+        const fresh = await tx.registration.findUniqueOrThrow({ where: { id: registration.id }, select: { status: true } });
+        if (fresh.status !== "PENDING") throw unavailable("PROOF_NOT_ALLOWED", "Pendaftaran ini sudah diproses.");
+        const existing = await tx.followProof.findUnique({
+          where: { registrationId_account: { registrationId: registration.id, account: input.account } },
+          select: { privateStorageKey: true }
+        });
+        previousKey = existing?.privateStorageKey ?? null;
+        const data = { privateStorageKey: stored.key, mimeType: kind.mimeType, sizeBytes: input.bytes.length, sha256: stored.sha256, uploadedAt: this.now() };
+        await tx.followProof.upsert({
+          where: { registrationId_account: { registrationId: registration.id, account: input.account } },
+          create: { registrationId: registration.id, account: input.account, ...data },
+          update: data
+        });
+      });
+    } catch (error) {
+      await this.storage.remove(stored.key);
+      throw error;
+    }
+    if (previousKey) await this.storage.remove(previousKey);
+    return { registrationId: registration.id, replaced: previousKey !== null };
   }
 
   /** The organizer's QRIS image, only for a registration that is still expected to pay manually. */

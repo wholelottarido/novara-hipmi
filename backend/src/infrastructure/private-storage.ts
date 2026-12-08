@@ -24,7 +24,7 @@ export function detectProofKind(bytes: Buffer): ProofKind | null {
   return null;
 }
 
-const KEY_PATTERN = /^(proofs|qris)\/[0-9a-f-]{36}\.(png|jpg|pdf)$/;
+const KEY_PATTERN = /^(proofs|qris|follows)\/[0-9a-f-]{36}\.(png|jpg|pdf)$/;
 
 export class PrivateStorage {
   private readonly baseDir: string;
@@ -49,7 +49,12 @@ export class PrivateStorage {
     return this.save("qris", bytes, kind);
   }
 
-  private async save(folder: "proofs" | "qris", bytes: Buffer, kind: ProofKind): Promise<{ key: string; sha256: string }> {
+  /** Instagram follow screenshots (PNG/JPEG only; the caller checks the kind). */
+  async saveFollowProof(bytes: Buffer, kind: ProofKind): Promise<{ key: string; sha256: string }> {
+    return this.save("follows", bytes, kind);
+  }
+
+  private async save(folder: "proofs" | "qris" | "follows", bytes: Buffer, kind: ProofKind): Promise<{ key: string; sha256: string }> {
     const key = `${folder}/${randomUUID()}.${kind.extension}`;
     const full = this.resolve(key);
     await mkdir(path.dirname(full), { recursive: true });

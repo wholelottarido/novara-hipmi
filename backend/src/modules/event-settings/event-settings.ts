@@ -63,6 +63,8 @@ export interface EventExtras {
   tournamentPrize: string;
   /** Flat fee per registration added at checkout (0 = none). */
   adminFeeIdr: number;
+  /** Private WhatsApp group per category ("" = not set). */
+  whatsappGroups: { TOURNAMENT: string; FUN_MATCH: string };
 }
 
 /**
@@ -88,7 +90,9 @@ export function readEventExtras(publishedContent: unknown, categories: Array<{ b
   }
   const fee = content.adminFeeIdr;
   const adminFeeIdr = typeof fee === "number" && Number.isInteger(fee) && fee > 0 ? fee : 0;
-  return { benefits, tournamentPrize: prize, adminFeeIdr };
+  const groups = content.whatsappGroups && typeof content.whatsappGroups === "object" ? (content.whatsappGroups as Record<string, unknown>) : {};
+  const group = (key: "TOURNAMENT" | "FUN_MATCH") => (typeof groups[key] === "string" ? groups[key] : "");
+  return { benefits, tournamentPrize: prize, adminFeeIdr, whatsappGroups: { TOURNAMENT: group("TOURNAMENT"), FUN_MATCH: group("FUN_MATCH") } };
 }
 
 /**
@@ -191,6 +195,7 @@ type CategoryRow = {
   title: string;
   description: string | null;
   priceIdr: number;
+  memberPriceIdr: number | null;
   quota: number;
   teamSize: number | null;
   active: boolean;
@@ -204,6 +209,7 @@ const categorySelect = {
   title: true,
   description: true,
   priceIdr: true,
+  memberPriceIdr: true,
   quota: true,
   teamSize: true,
   active: true,
@@ -255,6 +261,7 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
       title: row.title,
       description: row.description ?? "",
       priceIdr: row.priceIdr,
+      memberPriceIdr: row.memberPriceIdr,
       quota: row.quota,
       teamSize: row.type === "TOURNAMENT" ? row.teamSize : null,
       active: row.active,
@@ -289,6 +296,7 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
         benefits: extras.benefits,
         tournamentPrize: extras.tournamentPrize,
         adminFeeIdr: extras.adminFeeIdr,
+        whatsappGroups: extras.whatsappGroups,
         schedule: readSchedule(event)
       },
       categories: categories.map((category) => this.toView(category, event, used.get(category.id) ?? 0, now, extras))
@@ -330,6 +338,7 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
           title: input.title,
           description: input.description || null,
           priceIdr: input.priceIdr,
+          memberPriceIdr: input.memberPriceIdr ?? null,
           quota: input.quota,
           teamSize: current.type === "TOURNAMENT" ? input.teamSize : null,
           active: input.active
@@ -401,13 +410,14 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
       const after: EventExtras = {
         benefits: input.benefits.map((benefit) => ({ label: benefit.label, quantity: benefit.quantity })),
         tournamentPrize: input.tournamentPrize,
-        adminFeeIdr: input.adminFeeIdr ?? 0
+        adminFeeIdr: input.adminFeeIdr ?? 0,
+        whatsappGroups: input.whatsappGroups ?? { TOURNAMENT: "", FUN_MATCH: "" }
       };
 
       const content = event.publishedContent && typeof event.publishedContent === "object" && !Array.isArray(event.publishedContent) ? event.publishedContent : {};
       const updated = await tx.event.updateMany({
         where: { id: event.id, updatedAt: event.updatedAt },
-        data: { publishedContent: { ...content, benefits: after.benefits, tournamentPrize: after.tournamentPrize, adminFeeIdr: after.adminFeeIdr } }
+        data: { publishedContent: { ...content, benefits: after.benefits, tournamentPrize: after.tournamentPrize, adminFeeIdr: after.adminFeeIdr, whatsappGroups: after.whatsappGroups } }
       });
       if (updated.count !== 1) throw conflict();
 

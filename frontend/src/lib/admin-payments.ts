@@ -19,6 +19,7 @@ export function rejectPayment(attemptId: string, body: PaymentRejectRequest, csr
 
 /** Same-origin URL of a private proof; the admin session cookie authorizes it (never cached). */
 export const proofUrl = (proofId: string) => `/api/v1/admin/payments/proofs/${encodeURIComponent(proofId)}/file`;
+export const followProofUrl = (id: string) => `/api/v1/admin/payments/follow-proofs/${encodeURIComponent(id)}/file`;
 
 /** Undo a mistaken approval (payment → rejected, registration → pending again). */
 export function revokePayment(attemptId: string, reason: string, csrfToken: string): Promise<ApiResult<{ publicRef: string; holdUntil: string }>> {

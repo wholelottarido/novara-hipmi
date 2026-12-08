@@ -45,18 +45,25 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
   const adminEmail = `it-review-${Date.now()}@example.test`;
   const adminPassword = "integration-review-password";
 
-  const register = async (email: string) =>
-    registrations.create(
+  /** Registers and uploads both Instagram follow screenshots (required before a payment proof). */
+  const register = async (email: string) => {
+    const result = await registrations.create(
       registrationCreateRequestSchema.parse({
         categoryType: "FUN_MATCH",
         contactName: "Peserta Uji",
         email,
+        whatsapp: "0812-3456-7890",
         delegationType: "EXTERNAL",
         institution: "Umum",
         consent: true,
         idempotencyKey: randomUUID()
       })
     );
+    for (const account of ["HIPMI_PT_UNJ", "SKITRAW"] as const) {
+      await registrations.uploadFollowProof({ token: result.view.accessToken, account, bytes: PNG, declaredType: "image/png" });
+    }
+    return result;
+  };
   const attemptOf = (publicRef: string) =>
     db.paymentAttempt.findFirstOrThrow({ where: { registration: { publicRef } }, include: { proofs: { orderBy: { version: "asc" } }, registration: true } });
 
@@ -122,7 +129,7 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
 
     await expect(registrations.uploadProof({ token, bytes: Buffer.from("not an image at all"), declaredType: "image/png", fileName: "x.png" })).rejects.toMatchObject({ code: "PROOF_TYPE_INVALID" });
     await expect(registrations.uploadProof({ token, bytes: PDF, declaredType: "image/png", fileName: "x.png" })).rejects.toMatchObject({ code: "PROOF_TYPE_INVALID" });
-    expect(await readdir(dir).catch(() => [])).toEqual([]); // nothing stored for rejected files
+    expect(await readdir(path.join(dir, "proofs")).catch(() => [])).toEqual([]); // nothing stored for rejected files
 
     await registrations.uploadProof({ token, bytes: PNG, declaredType: "image/png", fileName: "..\\..\\bukti%20bca.png" });
     await registrations.uploadProof({ token, bytes: PDF, declaredType: "application/pdf", fileName: "mutasi.pdf" });
@@ -414,8 +421,27 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
     const created = await participant
       .post("/api/v1/registrations")
       .set("Origin", ORIGIN)
-      .send({ categoryType: "FUN_MATCH", contactName: "Peserta HTTP", email: "http@example.test", delegationType: "EXTERNAL", institution: "Umum", consent: true, idempotencyKey: randomUUID() });
+      .send({ categoryType: "FUN_MATCH", contactName: "Peserta HTTP", email: "http@example.test", whatsapp: "+62 812 3456 7890", delegationType: "EXTERNAL", institution: "Umum", consent: true, idempotencyKey: randomUUID() });
     expect(created.status).toBe(201);
+
+    // Follow screenshots first: the payment proof is refused until both are uploaded.
+    const early = await participant.post("/api/v1/registrations/me/payment-proof").set("Origin", ORIGIN).set("Content-Type", "image/png").send(PNG);
+    expect(early.status).toBe(409);
+    expect((early.body as { error: { code: string } }).error.code).toBe("FOLLOW_PROOF_REQUIRED");
+    const followPdf = await participant.post("/api/v1/registrations/me/follow-proof/SKITRAW").set("Origin", ORIGIN).set("Content-Type", "image/png").send(PDF);
+    expect(followPdf.status).toBe(422);
+    expect((await participant.post("/api/v1/registrations/me/follow-proof/OTHER").set("Origin", ORIGIN).set("Content-Type", "image/png").send(PNG)).status).toBe(404);
+    expect((await request(app).post("/api/v1/registrations/me/follow-proof/SKITRAW").set("Origin", ORIGIN).set("Content-Type", "image/png").send(PNG)).status).toBe(401);
+    for (const account of ["HIPMI_PT_UNJ", "SKITRAW", "SKITRAW"]) {
+      const followUpload = await participant.post(`/api/v1/registrations/me/follow-proof/${account}`).set("Origin", ORIGIN).set("Content-Type", "image/png").send(PNG);
+      expect(followUpload.status).toBe(201);
+    }
+    const followed = (await participant.get("/api/v1/registrations/me")).body as { data: { whatsapp: string; canUploadProof: boolean; followProofs: Record<string, string | null> } };
+    expect(followed.data.whatsapp).toBe("6281234567890");
+    expect(followed.data.canUploadProof).toBe(true);
+    expect(Object.values(followed.data.followProofs).every(Boolean)).toBe(true);
+    const followRows = await db.followProof.findMany({ where: { registration: { email: "http@example.test" } } });
+    expect(followRows).toHaveLength(2); // the second SKITRAW upload replaced the first
 
     const wrongType = await participant.post("/api/v1/registrations/me/payment-proof").set("Origin", ORIGIN).set("Content-Type", "text/plain").send("hello");
     expect(wrongType.status).toBe(422);
@@ -447,11 +473,24 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
     expect((file.body as Buffer).equals(PNG)).toBe(true);
     expect((await participant.get(`/api/v1/admin/payments/proofs/${proofId}/file`)).status).toBe(401);
 
+    // Follow screenshots are listed with the payment and served only to admins.
+    const follows = (list.body as { data: { items: Array<{ followProofs: Array<{ id: string; account: string }>; registration: { whatsapp: string } }> } }).data.items[0];
+    expect(follows?.registration.whatsapp).toBe("6281234567890");
+    expect(follows?.followProofs.map((proof) => proof.account)).toEqual(["HIPMI_PT_UNJ", "SKITRAW"]);
+    const followFile = await admin.get(`/api/v1/admin/payments/follow-proofs/${follows?.followProofs[0]?.id ?? ""}/file`);
+    expect(followFile.status).toBe(200);
+    expect(followFile.headers["content-type"]).toBe("image/png");
+    expect((await participant.get(`/api/v1/admin/payments/follow-proofs/${follows?.followProofs[0]?.id ?? ""}/file`)).status).toBe(401);
+
     expect((await admin.post(`/api/v1/admin/payments/${item?.attemptId ?? ""}/reject`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ proofId, reason: "x" })).status).toBe(422);
     const approved = await admin.post(`/api/v1/admin/payments/${item?.attemptId ?? ""}/approve`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ proofId });
     expect(approved.status).toBe(200);
     const me = await participant.get("/api/v1/registrations/me");
-    expect((me.body as { data: { status: string; ticket: { status: string } } }).data).toMatchObject({ status: "CONFIRMED", ticket: { status: "ISSUED" } });
+    expect((me.body as { data: { status: string; ticket: { status: string } } }).data).toMatchObject({ status: "CONFIRMED", ticket: { status: "ISSUED" }, whatsappGroupUrl: null });
+    // The category's WhatsApp group appears only once the payment is verified.
+    const registrationRow = await db.registration.findFirstOrThrow({ where: { email: "http@example.test" }, select: { eventId: true } });
+    await db.event.update({ where: { id: registrationRow.eventId }, data: { publishedContent: { whatsappGroups: { TOURNAMENT: "", FUN_MATCH: "https://chat.whatsapp.com/AbCdEfGhIjKlMn" } } } });
+    expect(((await participant.get("/api/v1/registrations/me")).body as { data: { whatsappGroupUrl: string } }).data.whatsappGroupUrl).toBe("https://chat.whatsapp.com/AbCdEfGhIjKlMn");
     const ticket = await participant.get("/api/v1/registrations/me/ticket");
     expect(ticket.status).toBe(200);
     expect(ticket.headers["cache-control"]).toBe("no-store");

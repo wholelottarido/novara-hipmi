@@ -59,17 +59,18 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
   const scannerEmail = `it-door-scanner-${stamp}@example.test`;
   const password = "integration-door-password";
 
-  const register = (email: string, categoryType: "FUN_MATCH" | "TOURNAMENT" = "FUN_MATCH") =>
-    registrations.create(
+  const register = async (email: string, categoryType: "FUN_MATCH" | "TOURNAMENT" = "FUN_MATCH") => {
+    const result = await registrations.create(
       registrationCreateRequestSchema.parse(
         categoryType === "FUN_MATCH"
-          ? { categoryType, contactName: "Peserta Pintu", email, delegationType: "EXTERNAL", institution: "Umum", consent: true, idempotencyKey: randomUUID() }
+          ? { categoryType, contactName: "Peserta Pintu", email, whatsapp: "081234567890", delegationType: "EXTERNAL", institution: "Umum", consent: true, idempotencyKey: randomUUID() }
           : {
               categoryType,
               teamName: "Tim Pintu",
               contactName: "Kapten Pintu",
               members: ["Kapten Pintu", "Anggota Dua"],
               email,
+              whatsapp: "081234567890",
               delegationType: "HIPMI_PT",
               institution: "UNJ",
               consent: true,
@@ -77,6 +78,11 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
             }
       )
     );
+    for (const account of ["HIPMI_PT_UNJ", "SKITRAW"] as const) {
+      await registrations.uploadFollowProof({ token: result.view.accessToken, account, bytes: PNG, declaredType: "image/png" });
+    }
+    return result;
+  };
 
   const idOf = async (publicRef: string) => (await db.registration.findUniqueOrThrow({ where: { publicRef }, select: { id: true } })).id;
 

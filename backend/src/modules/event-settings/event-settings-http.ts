@@ -127,6 +127,7 @@ export function createEventSettingsRouter(options: {
         title: view.title,
         description: view.description,
         priceIdr: view.priceIdr,
+        memberPriceIdr: view.memberPriceIdr,
         quota: view.quota,
         teamSize: view.teamSize,
         active: view.active

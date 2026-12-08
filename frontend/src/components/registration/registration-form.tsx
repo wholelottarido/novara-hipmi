@@ -1,6 +1,6 @@
 "use client";
 
-import { registrationCreateRequestSchema, type RegistrationCreatedView, type RegistrationStatusView } from "@hipmi/contracts";
+import { FOLLOW_ACCOUNTS, formatWhatsapp, normalizeWhatsapp, registrationCreateRequestSchema, type RegistrationCreatedView, type RegistrationStatusView } from "@hipmi/contracts";
 import { ArrowLeft, ArrowRight, Check, Copy, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
@@ -35,8 +35,8 @@ const STEPS: Array<{ key: Step; label: string }> = [
 ];
 
 const DELEGATIONS = [
-  { value: "HIPMI_PT", label: "Anggota HIPMI PT", hint: "Terdaftar di HIPMI Perguruan Tinggi" },
-  { value: "EXTERNAL", label: "Eksternal", hint: "Mahasiswa kampus lain atau umum" }
+  { value: "HIPMI_PT", label: "Anggota HIPMI PT UNJ", hint: "Terdaftar sebagai anggota HIPMI PT UNJ" },
+  { value: "EXTERNAL", label: "Eksternal", hint: "Kampus lain, komunitas, atau umum" }
 ] as const;
 
 
@@ -51,6 +51,7 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
     contactName: "",
     members: Array.from({ length: teamSize }, () => ""),
     email: "",
+    whatsapp: "",
     delegationType: "" as "" | "HIPMI_PT" | "EXTERNAL",
     institution: ""
   });
@@ -68,6 +69,7 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
     ...(isTeam ? { teamName: form.teamName, members: form.members } : {}),
     contactName: form.contactName,
     email: form.email,
+    whatsapp: form.whatsapp,
     delegationType: form.delegationType || undefined,
     institution: form.institution,
     consent: withConsent,
@@ -98,7 +100,7 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
     return false;
   }
 
-  const update = (key: "teamName" | "contactName" | "email" | "institution") => (value: string) => {
+  const update = (key: "teamName" | "contactName" | "email" | "whatsapp" | "institution") => (value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
   };
@@ -211,6 +213,19 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
             autoComplete="email"
             hint="Untuk informasi pembayaran dan tiket QR."
           />
+          <TextField
+            label={isTeam ? "Nomor WhatsApp perwakilan" : "Nomor WhatsApp aktif"}
+            type="tel"
+            inputMode="tel"
+            required
+            maxLength={25}
+            value={form.whatsapp}
+            onChange={(event) => update("whatsapp")(event.target.value)}
+            error={errors.whatsapp}
+            autoComplete="tel"
+            placeholder="0812 3456 7890"
+            hint="Untuk koordinasi panitia (technical meeting, perubahan jadwal)."
+          />
           <fieldset className="reg-fieldset">
             <legend className="field-label">
               Asal delegasi <span className="field-required" aria-hidden="true">*</span>
@@ -290,29 +305,32 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
               <dd>{form.email.trim().toLowerCase()}</dd>
             </div>
             <div>
+              <dt>WhatsApp</dt>
+              <dd>{formatWhatsapp(normalizeWhatsapp(form.whatsapp) ?? "")}</dd>
+            </div>
+            <div>
               <dt>Delegasi</dt>
               <dd>
                 {DELEGATIONS.find((option) => option.value === form.delegationType)?.label} · {form.institution.trim()}
               </dd>
             </div>
-            {category.adminFeeIdr > 0 ? (
-              <>
-                <div>
-                  <dt>Harga tiket {isTeam ? "(per tim)" : "(per orang)"}</dt>
-                  <dd>{formatRupiah(category.priceIdr)}</dd>
-                </div>
-                <div>
-                  <dt>Biaya admin</dt>
-                  <dd>{formatRupiah(category.adminFeeIdr)}</dd>
-                </div>
-              </>
-            ) : null}
-            <div className="reg-summary-total">
-              <dt>{category.adminFeeIdr > 0 ? "Total bayar" : `Biaya ${isTeam ? "per tim" : "per orang"}`}</dt>
-              <dd>{formatRupiah(category.priceIdr + category.adminFeeIdr)}</dd>
-            </div>
           </dl>
-          <p className="field-hint">Nominal final dihitung server saat pendaftaran dikirim. Data yang sudah dibayar tidak dapat diubah sendiri.</p>
+          <p className="field-hint">Rincian harga dan total bayar tampil di langkah Bayar setelah pendaftaran dikirim (dihitung server sesuai kategori dan asal delegasi). Data yang sudah dibayar tidak dapat diubah sendiri.</p>
+
+          <div className="reg-requirement">
+            <p>
+              <strong>Syarat pendaftaran:</strong> follow Instagram{" "}
+              {FOLLOW_ACCOUNTS.map((account, index) => (
+                <span key={account.key}>
+                  {index > 0 ? " dan " : ""}
+                  <a className="text-link" href={account.url} target="_blank" rel="noopener noreferrer">
+                    {account.handle}
+                  </a>
+                </span>
+              ))}
+              . Setelah mengirim pendaftaran, unggah screenshot follow kedua akun sebelum mengunggah bukti pembayaran.
+            </p>
+          </div>
 
           <label className={["reg-consent", errors.consent ? "is-invalid" : ""].filter(Boolean).join(" ")}>
             <input

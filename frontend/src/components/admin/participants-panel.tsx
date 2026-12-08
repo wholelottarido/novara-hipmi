@@ -1,6 +1,6 @@
 "use client";
 
-import type { ParticipantDetailView, ParticipantListItem, ParticipantListView, ParticipantStage, ParticipantStatusFilter } from "@hipmi/contracts";
+import { FOLLOW_ACCOUNTS, formatWhatsapp, type ParticipantDetailView, type ParticipantListItem, type ParticipantListView, type ParticipantStage, type ParticipantStatusFilter } from "@hipmi/contracts";
 import { ChevronRight, Mail, Search, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Alert, Skeleton, StatusPill, type Tone } from "@/components/ui/feedback";
 import { TextField } from "@/components/ui/field";
 import { fetchParticipant, fetchParticipants, resendTicket, type ParticipantCategoryFilter } from "@/lib/admin-participants";
+import { followProofUrl } from "@/lib/admin-payments";
 import { formatRupiah } from "@/lib/format";
 
 const PAGE_SIZE = 25;
@@ -241,7 +242,7 @@ export function ParticipantsPanel({ csrfToken }: { csrfToken: string }) {
                         <span className="guest-ref">{item.publicRef}</span>
                         <span>{item.category.title}</span>
                         {item.teamName ? <span>{item.contactName}</span> : null}
-                        <span>{item.institution ?? (item.delegationType === "HIPMI_PT" ? "HIPMI PT" : "Eksternal")}</span>
+                        <span>{item.institution ?? (item.delegationType === "HIPMI_PT" ? "HIPMI PT UNJ" : "Eksternal")}</span>
                       </span>
                     </span>
                     <span className="people-side">
@@ -357,9 +358,41 @@ function ParticipantDialog({ id, csrfToken, onClose }: { id: string | null; csrf
                 <dd>{view.email}</dd>
               </div>
               <div>
+                <dt>WhatsApp</dt>
+                <dd>
+                  {view.whatsapp ? (
+                    <a className="text-link" href={`https://wa.me/${view.whatsapp}`} target="_blank" rel="noopener noreferrer">
+                      {formatWhatsapp(view.whatsapp)}
+                    </a>
+                  ) : (
+                    "–"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Follow Instagram</dt>
+                <dd>
+                  {FOLLOW_ACCOUNTS.map((account) => {
+                    const shot = view.followProofs.find((proof) => proof.account === account.key);
+                    return (
+                      <span key={account.key} className="ticket-sub">
+                        {account.handle}:{" "}
+                        {shot ? (
+                          <a className="text-link" href={followProofUrl(shot.id)} target="_blank" rel="noreferrer">
+                            lihat screenshot
+                          </a>
+                        ) : (
+                          "belum ada"
+                        )}
+                      </span>
+                    );
+                  })}
+                </dd>
+              </div>
+              <div>
                 <dt>Delegasi</dt>
                 <dd>
-                  {view.delegationType === "HIPMI_PT" ? "HIPMI PT" : "Eksternal"}
+                  {view.delegationType === "HIPMI_PT" ? "HIPMI PT UNJ" : "Eksternal"}
                   {view.institution ? ` · ${view.institution}` : ""}
                 </dd>
               </div>

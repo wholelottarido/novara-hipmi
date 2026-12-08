@@ -165,6 +165,8 @@ export const categoryUpdateRequestSchema = z.object({
   title: z.string().trim().min(3, "Judul minimal 3 karakter.").max(60, "Judul maksimal 60 karakter."),
   description: z.string().trim().max(280, "Deskripsi maksimal 280 karakter."),
   priceIdr: z.number().int("Harga harus bilangan bulat rupiah.").min(0, "Harga tidak boleh negatif.").max(MAX_PRICE_IDR, "Harga terlalu besar."),
+  /** Price for HIPMI PT UNJ members; null = same as priceIdr. Private: never in the public view. */
+  memberPriceIdr: z.number().int("Harga harus bilangan bulat rupiah.").min(1, "Harga anggota minimal Rp1 (kosongkan bila sama).").max(MAX_PRICE_IDR, "Harga terlalu besar.").nullable().default(null),
   quota: z.number().int("Kuota harus bilangan bulat.").min(0, "Kuota tidak boleh negatif.").max(MAX_QUOTA, "Kuota terlalu besar."),
   /** Players per team; tournament only (ignored for fun match). */
   teamSize: z.number().int().min(2, "Minimal 2 pemain per tim.").max(10, "Maksimal 10 pemain per tim.").nullable(),
@@ -173,17 +175,26 @@ export const categoryUpdateRequestSchema = z.object({
   /** Optimistic concurrency: the `updatedAt` the editor loaded. */
   expectedUpdatedAt: z.iso.datetime()
 });
-export type CategoryUpdateRequest = z.infer<typeof categoryUpdateRequestSchema>;
+export type CategoryUpdateRequest = z.input<typeof categoryUpdateRequestSchema>;
 
 /**
  * Event-wide extras (OWN-1207-2): one benefit list shared by every category, and a prize pool
  * that only applies to the Mini Tournament. Optimistic concurrency on the event's `updatedAt`.
  */
+/** WhatsApp group invite link (https://chat.whatsapp.com/…); empty string = not set. */
+export const whatsappGroupUrlSchema = z
+  .string()
+  .trim()
+  .max(200, "Link terlalu panjang.")
+  .refine((value) => value === "" || /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{10,40}\/?(\?.*)?$/.test(value), "Gunakan link undangan grup, contoh https://chat.whatsapp.com/AbCdEf…");
+
 export const eventExtrasUpdateRequestSchema = z.object({
   benefits: z.array(categoryBenefitInputSchema).max(10, "Maksimal 10 benefit."),
   tournamentPrize: z.string().trim().max(120, "Prizepool maksimal 120 karakter."),
   /** Flat admin/service fee per registration, added to the ticket price at checkout (0 = none). */
   adminFeeIdr: z.number().int("Biaya admin harus bilangan bulat rupiah.").min(0, "Biaya admin tidak boleh negatif.").max(1_000_000, "Biaya admin terlalu besar.").default(0),
+  /** WhatsApp group per category, shown only to participants whose payment is verified. */
+  whatsappGroups: z.object({ TOURNAMENT: whatsappGroupUrlSchema, FUN_MATCH: whatsappGroupUrlSchema }).default({ TOURNAMENT: "", FUN_MATCH: "" }),
   expectedUpdatedAt: z.iso.datetime()
 });
 export type EventExtrasUpdateRequest = z.input<typeof eventExtrasUpdateRequestSchema>;
@@ -239,7 +250,10 @@ export interface AdminCategoryView extends CategoryAvailability {
   type: "TOURNAMENT" | "FUN_MATCH";
   title: string;
   description: string;
+  /** Public price (external / general participants). */
   priceIdr: number;
+  /** HIPMI PT UNJ member price; null = same as priceIdr. Admin-only. */
+  memberPriceIdr: number | null;
   quota: number;
   teamSize: number | null;
   active: boolean;
@@ -262,6 +276,8 @@ export interface AdminEventSettingsView {
     tournamentPrize: string;
     /** Flat fee per registration added at checkout (0 = none). */
     adminFeeIdr: number;
+    /** Private: never in the public view. Empty string = not set. */
+    whatsappGroups: { TOURNAMENT: string; FUN_MATCH: string };
     schedule: EventScheduleView;
   };
   categories: AdminCategoryView[];
@@ -292,7 +308,50 @@ export type PublicEventView =
 const personName = (label: string) =>
   z.string().trim().min(2, `${label} minimal 2 karakter.`).max(100, `${label} maksimal 100 karakter.`);
 
+/**
+ * Indonesian WhatsApp number: accepts 08…, +628… or 628… with spaces/dashes/dots and normalizes to
+ * 628xxxxxxxx (10–15 digits in total).
+ */
+export function normalizeWhatsapp(value: string): string | null {
+  const digits = value.replace(/[\s.()-]/g, "").replace(/^\+/, "");
+  if (!/^\d+$/.test(digits)) return null;
+  const normalized = digits.startsWith("62") ? digits : digits.startsWith("0") ? `62${digits.slice(1)}` : digits.startsWith("8") ? `62${digits}` : null;
+  if (!normalized || !/^628\d{7,12}$/.test(normalized)) return null;
+  return normalized;
+}
+
+export const whatsappSchema = z
+  .string("Isi nomor WhatsApp aktif.")
+  .trim()
+  .min(1, "Isi nomor WhatsApp aktif.")
+  .max(25, "Nomor WhatsApp terlalu panjang.")
+  .transform((value, context) => {
+    const normalized = normalizeWhatsapp(value);
+    if (!normalized) {
+      context.addIssue({ code: "custom", message: "Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890." });
+      return z.NEVER;
+    }
+    return normalized;
+  });
+
+/** Displays 628123456789 as +62 812-3456-789. */
+export function formatWhatsapp(normalized: string): string {
+  const rest = normalized.slice(2);
+  return `+62 ${rest.slice(0, 3)}-${rest.slice(3, 7)}-${rest.slice(7)}`;
+}
+
+/** Instagram accounts every participant must follow (screenshot proof before the payment proof). */
+export const FOLLOW_ACCOUNTS = [
+  { key: "HIPMI_PT_UNJ", label: "HIPMI PT UNJ", handle: "@hipmi_unj", url: "https://www.instagram.com/hipmi_unj/" },
+  { key: "SKITRAW", label: "SKITRAW Youth Department", handle: "@skitrawyouthdepartement", url: "https://www.instagram.com/skitrawyouthdepartement/" }
+] as const;
+export type FollowAccountKey = (typeof FOLLOW_ACCOUNTS)[number]["key"];
+export const followAccountSchema = z.enum(["HIPMI_PT_UNJ", "SKITRAW"]);
+/** Follow screenshots: images only (validated by magic bytes on the server). */
+export const FOLLOW_PROOF_MIME_TYPES = ["image/png", "image/jpeg"] as const;
+
 const registrationCommon = {
+  whatsapp: whatsappSchema,
   email: z.email("Alamat email tidak valid.").max(254).transform((value) => value.trim().toLowerCase()),
   delegationType: delegationTypeSchema,
   institution: z.string().trim().min(2, "Isi asal kampus/instansi (atau tulis Umum).").max(120, "Maksimal 120 karakter."),
@@ -360,8 +419,16 @@ export interface RegistrationStatusView {
   qris: { merchantName: string; version: string } | null;
   /** Latest uploaded proof, if any. */
   latestProof: { version: number; status: ProofStatusName; uploadedAt: string; originalName: string; rejectionReason: string | null } | null;
-  /** True when the participant may upload (another) transfer proof now. */
+  /** True when the participant may upload (another) transfer proof now (requires both follow screenshots). */
   canUploadProof: boolean;
+  /** Normalized 628… number; null for registrations created before it was required. */
+  whatsapp: string | null;
+  /** Upload time of each required Instagram follow screenshot (null = missing). */
+  followProofs: Record<FollowAccountKey, string | null>;
+  /** True while follow screenshots may be (re)uploaded (registration still awaiting payment). */
+  canUploadFollowProof: boolean;
+  /** Category WhatsApp group, only once the payment is verified (null otherwise or when not set). */
+  whatsappGroupUrl: string | null;
   /** Attendance ticket once the payment is verified (QR via GET /registrations/me/ticket). */
   ticket: { status: "ISSUED" | "REVOKED"; issuedAt: string } | null;
 }
@@ -424,8 +491,11 @@ export interface PaymentQueueItem {
     email: string;
     delegationType: "HIPMI_PT" | "EXTERNAL";
     institution: string | null;
+    whatsapp: string | null;
     createdAt: string;
   };
+  /** Instagram follow screenshots (file via GET /admin/payments/follow-proofs/:id/file). */
+  followProofs: Array<{ id: string; account: FollowAccountKey; uploadedAt: string }>;
   proofs: Array<{
     id: string;
     version: number;
@@ -581,6 +651,7 @@ export interface ParticipantListItem {
   delegationType: "HIPMI_PT" | "EXTERNAL";
   institution: string | null;
   members: string[];
+  whatsapp: string | null;
   amountIdr: number;
   paymentMode: "MANUAL" | "MIDTRANS";
   createdAt: string;
@@ -603,6 +674,7 @@ export interface ParticipantListView {
 }
 
 export interface ParticipantDetailView extends ParticipantListItem {
+  followProofs: Array<{ id: string; account: FollowAccountKey; uploadedAt: string }>;
   payments: Array<{
     id: string;
     provider: "MANUAL" | "MIDTRANS";

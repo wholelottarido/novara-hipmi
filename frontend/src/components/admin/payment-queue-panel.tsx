@@ -1,13 +1,13 @@
 "use client";
 
-import type { PaymentQueueItem, PaymentQueueView } from "@hipmi/contracts";
+import { FOLLOW_ACCOUNTS, formatWhatsapp, type PaymentQueueItem, type PaymentQueueView } from "@hipmi/contracts";
 import { ExternalLink, FileText, Search, Wallet } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Skeleton, StatusPill, type Tone } from "@/components/ui/feedback";
 import { TextAreaField, TextField } from "@/components/ui/field";
-import { approvePayment, fetchPaymentQueue, proofUrl, rejectPayment, revokePayment, type PaymentQueueFilter } from "@/lib/admin-payments";
+import { approvePayment, fetchPaymentQueue, followProofUrl, proofUrl, rejectPayment, revokePayment, type PaymentQueueFilter } from "@/lib/admin-payments";
 import { formatRupiah } from "@/lib/format";
 
 type State = { kind: "loading" } | { kind: "ready"; view: PaymentQueueView; refreshing: boolean } | { kind: "error"; status: number; message: string };
@@ -326,6 +326,28 @@ function ReviewDialog({
                 ))}
               </ul>
             ) : null}
+
+            <div className="review-follows">
+              <p className="field-label">Screenshot follow Instagram</p>
+              <ul>
+                {FOLLOW_ACCOUNTS.map((account) => {
+                  const shot = item.followProofs.find((proof) => proof.account === account.key);
+                  return (
+                    <li key={account.key}>
+                      {shot ? (
+                        <a href={followProofUrl(shot.id)} target="_blank" rel="noreferrer" className="review-follow-thumb">
+                          {/* eslint-disable-next-line @next/next/no-img-element -- private, session-authorized file */}
+                          <img src={followProofUrl(shot.id)} alt={`Screenshot follow ${account.handle} dari ${who(item)}`} loading="lazy" />
+                          <span>{account.handle}</span>
+                        </a>
+                      ) : (
+                        <span className="review-follow-missing">{account.handle}: belum ada</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           </div>
 
           <div className="review-details">
@@ -352,10 +374,20 @@ function ReviewDialog({
                 <dt>Email</dt>
                 <dd>{item.registration.email}</dd>
               </div>
+              {item.registration.whatsapp ? (
+                <div>
+                  <dt>WhatsApp</dt>
+                  <dd>
+                    <a className="text-link" href={`https://wa.me/${item.registration.whatsapp}`} target="_blank" rel="noopener noreferrer">
+                      {formatWhatsapp(item.registration.whatsapp)}
+                    </a>
+                  </dd>
+                </div>
+              ) : null}
               <div>
                 <dt>Delegasi</dt>
                 <dd>
-                  {item.registration.delegationType === "HIPMI_PT" ? "Anggota HIPMI PT" : "Eksternal"}
+                  {item.registration.delegationType === "HIPMI_PT" ? "Anggota HIPMI PT UNJ" : "Eksternal"}
                   {item.registration.institution ? ` · ${item.registration.institution}` : ""}
                 </dd>
               </div>

@@ -58,7 +58,12 @@ describe("computeAvailability", () => {
     expect(readEventExtras({ notice: "x", benefits: [{ label: "Snack", quantity: 1 }, { bad: true }], tournamentPrize: "Rp1.500.000 + medali" })).toEqual({
       benefits: [{ label: "Snack", quantity: 1 }],
       tournamentPrize: "Rp1.500.000 + medali",
-      adminFeeIdr: 0
+      adminFeeIdr: 0,
+      whatsappGroups: { TOURNAMENT: "", FUN_MATCH: "" }
+    });
+    expect(readEventExtras({ whatsappGroups: { TOURNAMENT: "https://chat.whatsapp.com/AbCdEfGhIjKl", FUN_MATCH: 5 } }).whatsappGroups).toEqual({
+      TOURNAMENT: "https://chat.whatsapp.com/AbCdEfGhIjKl",
+      FUN_MATCH: ""
     });
     expect(readEventExtras({ adminFeeIdr: 5000 }).adminFeeIdr).toBe(5000);
     expect(readEventExtras({ adminFeeIdr: -1 }).adminFeeIdr).toBe(0);
@@ -66,7 +71,8 @@ describe("computeAvailability", () => {
     expect(readEventExtras(null, [{ benefits: [{ label: "Jersey", quantity: 1 }] }, { benefits: [{ label: "jersey", quantity: 2 }, { label: "Snack", quantity: 1 }] }])).toEqual({
       benefits: [{ label: "Jersey", quantity: 1 }, { label: "Snack", quantity: 1 }],
       tournamentPrize: "",
-      adminFeeIdr: 0
+      adminFeeIdr: 0,
+      whatsappGroups: { TOURNAMENT: "", FUN_MATCH: "" }
     });
   });
 });
@@ -77,6 +83,7 @@ const CATEGORY: AdminCategoryView = {
   title: "Mini Tournament",
   description: "",
   priceIdr: 0,
+  memberPriceIdr: null,
   quota: 0,
   teamSize: 2,
   active: false,
@@ -91,7 +98,7 @@ const CATEGORY: AdminCategoryView = {
 class MemoryEventSettings implements EventSettingsRepository {
   status: EventStatusName = "DRAFT";
   category: AdminCategoryView = { ...CATEGORY };
-  extras: EventExtras = { benefits: [], tournamentPrize: "", adminFeeIdr: 0 };
+  extras: EventExtras = { benefits: [], tournamentPrize: "", adminFeeIdr: 0, whatsappGroups: { TOURNAMENT: "", FUN_MATCH: "" } };
   schedule: EventScheduleView = { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false };
   read(): Promise<AdminEventSettingsView> {
     return Promise.resolve({
@@ -101,7 +108,7 @@ class MemoryEventSettings implements EventSettingsRepository {
   }
   updateCategory(input: CategoryUpdateRequest & { categoryId: string }) {
     const before = { ...this.category };
-    this.category = { ...this.category, ...input, updatedAt: "2026-12-06T11:00:00.000Z" };
+    this.category = { ...this.category, ...input, memberPriceIdr: input.memberPriceIdr ?? null, updatedAt: "2026-12-06T11:00:00.000Z" };
     return Promise.resolve({ before, after: this.category });
   }
   updateEventStatus(input: { status: EventStatusName }) {
@@ -118,7 +125,7 @@ class MemoryEventSettings implements EventSettingsRepository {
   }
   updateEventExtras(input: EventExtrasUpdateRequest) {
     const before = this.extras;
-    this.extras = { benefits: input.benefits, tournamentPrize: input.tournamentPrize, adminFeeIdr: input.adminFeeIdr ?? 0 };
+    this.extras = { benefits: input.benefits, tournamentPrize: input.tournamentPrize, adminFeeIdr: input.adminFeeIdr ?? 0, whatsappGroups: input.whatsappGroups ?? { TOURNAMENT: "", FUN_MATCH: "" } };
     return Promise.resolve({ before, after: this.extras });
   }
 }
@@ -177,6 +184,29 @@ describe("public event API", () => {
 
   it("toPublicView never leaks draft data", () => {
     expect(toPublicView(null)).toEqual({ published: false });
+  });
+
+  it("toPublicView never exposes the member price or the WhatsApp groups", () => {
+    const view = toPublicView({
+      event: {
+        id: "e",
+        slug: "s",
+        title: "t",
+        status: "PUBLISHED",
+        updatedAt: "2026-12-06T10:00:00.000Z",
+        benefits: [],
+        tournamentPrize: "",
+        adminFeeIdr: 0,
+        whatsappGroups: { TOURNAMENT: "https://chat.whatsapp.com/Secret1234567", FUN_MATCH: "" },
+        schedule: { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false }
+      },
+      categories: [{ ...CATEGORY, priceIdr: 175000, memberPriceIdr: 160000 }]
+    });
+    const json = JSON.stringify(view);
+    expect(json).toContain("175000");
+    expect(json).not.toContain("160000");
+    expect(json).not.toContain("memberPrice");
+    expect(json).not.toContain("chat.whatsapp.com");
   });
 });
 

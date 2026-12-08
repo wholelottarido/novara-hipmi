@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/feedback";
 import { formatRupiah } from "@/lib/format";
 import { uploadPaymentProof } from "@/lib/registrations";
+import { FollowProofSection } from "./follow-proof-section";
 
 const formatDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Jakarta" }) + " WIB" : "–";
@@ -46,6 +47,7 @@ export function PaymentSection({ data, onUpdated }: { data: RegistrationStatusVi
   const qris = data.qris;
   const [channel, setChannel] = useState<"bank" | "qris">(instructions ? "bank" : "qris");
   const active = channel === "qris" && qris ? "qris" : instructions ? "bank" : "qris";
+  const followDone = Object.values(data.followProofs).every(Boolean);
 
   function pick(next: File | null) {
     setSent(false);
@@ -104,6 +106,8 @@ export function PaymentSection({ data, onUpdated }: { data: RegistrationStatusVi
           Alasan: {proof.rejectionReason ?? "-"}. Unggah bukti yang benar sebelum batas pembayaran.
         </Alert>
       ) : null}
+
+      <FollowProofSection data={data} onUpdated={onUpdated} />
 
       {sent ? (
         <Alert tone="success" title="Bukti terkirim">
@@ -167,6 +171,12 @@ export function PaymentSection({ data, onUpdated }: { data: RegistrationStatusVi
             </div>
           ) : null}
           <p className="field-hint">Hanya bayar ke rekening/QRIS resmi di halaman ini. Panitia tidak pernah meminta pembayaran lewat chat pribadi.</p>
+
+          {!followDone ? (
+            <Alert tone="warning" title="Unggah screenshot follow dulu">
+              Tombol unggah bukti pembayaran terbuka setelah kedua screenshot follow Instagram terunggah.
+            </Alert>
+          ) : null}
 
           {data.canUploadProof ? (
             <form className="proof-upload" onSubmit={(event) => void submit(event)} noValidate>

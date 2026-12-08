@@ -27,6 +27,7 @@ const tournamentBody = (overrides: Record<string, unknown> = {}) => ({
   email: "Perwakilan@Example.test",
   delegationType: "HIPMI_PT",
   institution: "Universitas Uji",
+  whatsapp: "0812 3456 7890",
   consent: true,
   idempotencyKey: randomUUID(),
   ...overrides
@@ -37,6 +38,7 @@ const funBody = (overrides: Record<string, unknown> = {}) => ({
   email: "peserta@example.test",
   delegationType: "EXTERNAL",
   institution: "Umum",
+  whatsapp: "0812 3456 7890",
   consent: true,
   idempotencyKey: randomUUID(),
   ...overrides
@@ -88,6 +90,25 @@ describe.skipIf(!url)("registration against PostgreSQL (test database)", () => {
 
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it("charges HIPMI PT UNJ members their own price when set; everyone else pays the public price", async () => {
+    // No member price: both delegations pay the public price.
+    const before = await service.create(parse(funBody({ delegationType: "HIPMI_PT", institution: "UNJ" }), "anggota0@example.test"));
+    expect(before.view).toMatchObject({ ticketPriceIdr: 175000, amountIdr: 175000 });
+
+    await db.category.update({ where: { id: funId }, data: { memberPriceIdr: 160000 } });
+    const member = await service.create(parse(funBody({ delegationType: "HIPMI_PT", institution: "UNJ", priceIdr: 1 }), "anggota@example.test"));
+    expect(member.view).toMatchObject({ ticketPriceIdr: 160000, amountIdr: 160000 });
+    const external = await service.create(parse(funBody(), "eksternal@example.test"));
+    expect(external.view).toMatchObject({ ticketPriceIdr: 175000, amountIdr: 175000 });
+    const row = await db.registration.findFirstOrThrow({ where: { publicRef: member.view.publicRef }, include: { paymentAttempts: true } });
+    expect(row.priceSnapshotIdr).toBe(160000);
+    expect(row.paymentAttempts).toMatchObject([{ amountIdr: 160000 }]);
+
+    // Changing the member price later never alters an existing registration.
+    await db.category.update({ where: { id: funId }, data: { memberPriceIdr: 150000 } });
+    expect(await service.statusByToken(member.view.accessToken)).toMatchObject({ ticketPriceIdr: 160000, amountIdr: 160000 });
   });
 
   it("adds the event's admin fee to the payment amount, snapshots it, and keeps the ticket price separate", async () => {

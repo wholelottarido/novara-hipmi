@@ -224,6 +224,7 @@ type Draft = {
   title: string;
   description: string;
   price: string;
+  memberPrice: string;
   quota: string;
   teamSize: string;
   active: boolean;
@@ -233,6 +234,7 @@ const toDraft = (category: AdminCategoryView): Draft => ({
   title: category.title,
   description: category.description,
   price: category.priceIdr ? String(category.priceIdr) : "",
+  memberPrice: category.memberPriceIdr ? String(category.memberPriceIdr) : "",
   quota: category.quota ? String(category.quota) : "",
   teamSize: category.teamSize ? String(category.teamSize) : "",
   active: category.active
@@ -275,7 +277,7 @@ function CategoryEditor({
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
-    setErrors((current) => ({ ...current, [key === "price" ? "priceIdr" : key]: undefined }));
+    setErrors((current) => ({ ...current, [key === "price" ? "priceIdr" : key === "memberPrice" ? "memberPriceIdr" : key]: undefined }));
     setFormError(null);
   };
 
@@ -295,6 +297,7 @@ function CategoryEditor({
         title: draft.title,
         description: draft.description,
         priceIdr: price,
+        memberPriceIdr: draft.memberPrice ? Number(draft.memberPrice) : null,
         quota,
         teamSize: isTournament ? Number(draft.teamSize) : null,
         active: draft.active,
@@ -352,12 +355,24 @@ function CategoryEditor({
       <div className="settings-grid">
         <TextField label="Judul kategori" required maxLength={60} value={draft.title} onChange={(event) => set("title", event.target.value)} error={errors.title} />
         <TextField
-          label={`Biaya (${isTournament ? "per tim" : "per orang"})`}
+          label={`Harga eksternal / umum (${isTournament ? "per tim" : "per orang"})`}
           inputMode="numeric"
           value={draft.price}
           onChange={(event) => set("price", digits(event.target.value).slice(0, 9))}
-          hint={price > 0 ? formatRupiah(price) : "Rupiah, tanpa titik. Kosong = TBA."}
+          hint={price > 0 ? `${formatRupiah(price)} · tampil di halaman publik.` : "Rupiah, tanpa titik. Kosong = TBA."}
           error={errors.priceIdr}
+        />
+        <TextField
+          label={`Harga anggota HIPMI PT UNJ (${isTournament ? "per tim" : "per orang"})`}
+          inputMode="numeric"
+          value={draft.memberPrice}
+          onChange={(event) => set("memberPrice", digits(event.target.value).slice(0, 9))}
+          hint={
+            Number(draft.memberPrice || 0) > 0
+              ? `${formatRupiah(Number(draft.memberPrice))} · tidak tampil di halaman publik; hanya ditagihkan ke pendaftar yang memilih Anggota HIPMI PT UNJ.`
+              : "Kosong = sama dengan harga eksternal. Tidak pernah tampil di halaman publik."
+          }
+          error={errors.memberPriceIdr}
         />
         <TextField
           label={`Kuota (${unit})`}
@@ -389,8 +404,8 @@ function CategoryEditor({
         error={errors.description}
       />
 
-      {dirty && category.used > 0 && price !== category.priceIdr ? (
-        <Alert tone="info">Peserta yang sudah mendaftar tetap memakai harga lama ({formatRupiah(category.priceIdr)}).</Alert>
+      {dirty && category.used > 0 && (price !== category.priceIdr || Number(draft.memberPrice || 0) !== (category.memberPriceIdr ?? 0)) ? (
+        <Alert tone="info">Peserta yang sudah mendaftar tetap membayar harga saat mereka mendaftar.</Alert>
       ) : null}
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
 
@@ -411,12 +426,14 @@ function CategoryEditor({
   );
 }
 
-type ExtrasDraft = { benefits: Array<{ label: string; quantity: string }>; prize: string; adminFee: string };
+type ExtrasDraft = { benefits: Array<{ label: string; quantity: string }>; prize: string; adminFee: string; groupTournament: string; groupFun: string };
 
 const toExtrasDraft = (event: AdminEventSettingsView["event"]): ExtrasDraft => ({
   benefits: event.benefits.map((benefit) => ({ label: benefit.label, quantity: String(benefit.quantity) })),
   prize: event.tournamentPrize,
-  adminFee: event.adminFeeIdr > 0 ? String(event.adminFeeIdr) : ""
+  adminFee: event.adminFeeIdr > 0 ? String(event.adminFeeIdr) : "",
+  groupTournament: event.whatsappGroups.TOURNAMENT,
+  groupFun: event.whatsappGroups.FUN_MATCH
 });
 
 /** One benefit list for both categories + the Mini Tournament-only prize pool (OWN-1207-2). */
@@ -466,6 +483,7 @@ function ExtrasEditor({
         benefits: draft.benefits.map((benefit) => ({ label: benefit.label, quantity: Math.max(1, Number(benefit.quantity || 1)) })),
         tournamentPrize: draft.prize,
         adminFeeIdr: Number(draft.adminFee || 0),
+        whatsappGroups: { TOURNAMENT: draft.groupTournament.trim(), FUN_MATCH: draft.groupFun.trim() },
         expectedUpdatedAt: event.updatedAt
       },
       csrfToken
@@ -489,7 +507,7 @@ function ExtrasEditor({
       <div className="payment-mode-head">
         <div>
           <p className="eyebrow">Berlaku untuk semua kategori</p>
-          <h2 id="extras-title" className="payment-mode-title">Benefit, prizepool & biaya admin</h2>
+          <h2 id="extras-title" className="payment-mode-title">Benefit, prizepool, biaya & grup WA</h2>
         </div>
       </div>
 
@@ -553,6 +571,35 @@ function ExtrasEditor({
         }
         error={errors.adminFeeIdr}
       />
+
+      <fieldset className="benefit-editor">
+        <legend className="field-label">Link grup WhatsApp peserta</legend>
+        <p className="settings-help">Hanya tampil di halaman tiket dan email tiket peserta yang pembayarannya sudah diverifikasi. Tidak tampil di halaman publik.</p>
+        {(
+          [
+            ["groupTournament", "Grup Mini Tournament", "whatsappGroups.TOURNAMENT"],
+            ["groupFun", "Grup Fun Match", "whatsappGroups.FUN_MATCH"]
+          ] as const
+        ).map(([key, label, errorKey]) => (
+          <TextField
+            key={key}
+            label={label}
+            type="url"
+            inputMode="url"
+            maxLength={200}
+            placeholder="https://chat.whatsapp.com/…"
+            value={draft[key]}
+            onChange={(changeEvent) => {
+              const value = changeEvent.target.value;
+              setDraft((current) => ({ ...current, [key]: value }));
+              setErrors((current) => ({ ...current, [errorKey]: undefined }));
+              setFormError(null);
+            }}
+            error={errors[errorKey]}
+            hint="Kosong = belum ada grup."
+          />
+        ))}
+      </fieldset>
 
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
 

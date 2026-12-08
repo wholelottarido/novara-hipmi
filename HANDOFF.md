@@ -9,6 +9,8 @@
 ## Terbaru 2026-12-08
 
 - OWN-1207-3 kontak footer DONE (dengan ikon). F12-T01/T02 IN_PROGRESS: konfigurasi `backend` + `frontend` normal ditulis di DEPLOYMENT_GUIDE.md, script `build:backend`/`start:backend` ditambahkan, belum dideploy.
+- Harga anggota HIPMI PT UNJ (`Category.memberPriceIdr`, migration `20261208040000_member_price`) DONE di kode 2026-12-08; belum diterapkan ke DB dev VPS.
+- No. WA peserta + syarat follow IG (screenshot) + grup WA setelah verifikasi: kode DONE 2026-12-08, migration `20261208030000_whatsapp_follow_proof` BELUM diterapkan ke DB dev VPS (menunggu izin owner); dev server error di endpoint pendaftaran sampai diterapkan.
 - Biaya admin per pendaftaran DONE 2026-12-08 (diatur di Pengaturan acara; tampil di langkah Periksa/Bayar + /tiket; nilai di DB dev belum diisi).
 - Bootstrap production DONE (kode + tes lokal): `npm run bootstrap:production -w backend`, belum pernah dijalankan ke production.
 - Tindakan berikutnya: owner commit/push, lalu menjalankan "Panduan langkah demi langkah (owner)" di DEPLOYMENT_GUIDE.md (langkah 0–7); agent mendampingi tanpa mengakses production.
