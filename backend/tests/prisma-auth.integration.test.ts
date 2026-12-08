@@ -287,10 +287,10 @@ describe.skipIf(!url)("admin auth against PostgreSQL (test database)", () => {
 
       // Schedule: start/venue/meeting in columns, end + confirmed in publishedContent (other keys kept).
       const s0 = await repo.read(now);
-      expect(s0?.event.schedule).toEqual({ startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false });
-      await repo.updateEventSchedule({ title: "BREAK THE COURT: VOLUME 1", startsAt: "2026-12-12T15:00:00+07:00", endsAt: "2026-12-12T21:00:00+07:00", venue: "", technicalMeetingAt: "2026-12-09T19:00:00+07:00", confirmed: false, expectedUpdatedAt: s0?.event.updatedAt ?? "", now });
+      expect(s0?.event.schedule).toEqual({ startsAt: null, endsAt: null, venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false });
+      await repo.updateEventSchedule({ title: "BREAK THE COURT: VOLUME 1", startsAt: "2026-12-12T15:00:00+07:00", endsAt: "2026-12-12T21:00:00+07:00", venue: "", venueAddress: "Jl. Uji 1 (TEST)", venueMapsUrl: "https://maps.app.goo.gl/TestOnly1", technicalMeetingAt: "2026-12-09T19:00:00+07:00", confirmed: false, expectedUpdatedAt: s0?.event.updatedAt ?? "", now });
       const s1 = await repo.read(now);
-      expect(s1?.event.schedule).toEqual({ startsAt: "2026-12-12T08:00:00.000Z", endsAt: "2026-12-12T14:00:00.000Z", venue: null, technicalMeetingAt: "2026-12-09T12:00:00.000Z", confirmed: false });
+      expect(s1?.event.schedule).toEqual({ startsAt: "2026-12-12T08:00:00.000Z", endsAt: "2026-12-12T14:00:00.000Z", venue: null, venueAddress: "Jl. Uji 1 (TEST)", venueMapsUrl: "https://maps.app.goo.gl/TestOnly1", technicalMeetingAt: "2026-12-09T12:00:00.000Z", confirmed: false });
       expect(s1?.event).toMatchObject({ title: "BREAK THE COURT: VOLUME 1", tournamentPrize: "", benefits: [{ label: "Snack", quantity: 3 }] });
       expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).publishedContent).toMatchObject({ notice: "tetap" });
       await expect(repo.updateEventSchedule({ title: "x x x", startsAt: null, endsAt: null, venue: "", technicalMeetingAt: null, confirmed: false, expectedUpdatedAt: s0?.event.updatedAt ?? "", now })).rejects.toMatchObject({ code: "VERSION_CONFLICT" });

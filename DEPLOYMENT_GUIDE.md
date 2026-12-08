@@ -323,7 +323,7 @@ SMTP_PORT=465
 SMTP_SECURE=true
 SMTP_USER=<alamat pengirim>
 SMTP_PASS=<app password>
-EMAIL_FROM=BREAK THE COURT <alamat pengirim>
+EMAIL_FROM=HIPMI BEYOND THE COURT <alamat pengirim>
 EMAIL_WORKER_INTERVAL_SECONDS=30
 ```
 
@@ -354,7 +354,7 @@ menjalankan `migrate dev`, `migrate reset`, `db push` atau `db:seed` ke producti
 
 - Hanya berjalan bila database = `novara_hipmi`, `HIPMI_ALLOW_PRODUCTION_DB=1`, **dan** nama database diketik ulang
   sebagai konfirmasi. Database lain ditolak.
-- Bila belum ada event: membuat event `break-the-court-vol-1` "BREAK THE COURT: VOLUME 1" berstatus **DRAFT**
+- Bila belum ada event: membuat event `hipmi-beyond-the-court` "HIPMI BEYOND THE COURT" berstatus **DRAFT**
   (pendaftaran tertutup), kategori Mini Tournament dan Fun Match **nonaktif** (harga 0, kuota 0, diisi lewat panel
   admin), dan mode pembayaran **MANUAL**. Jadwal, venue, benefit belum diisi (tampil TBA).
 - Membuat satu akun admin. Password diketik tersembunyi (min. 12 karakter di production), disimpan sebagai hash.
@@ -427,6 +427,25 @@ ALTER DEFAULT PRIVILEGES FOR ROLE <role_migrasi> IN SCHEMA public GRANT USAGE, S
 `<role_migrasi>` = role pemilik database yang dipakai untuk migration (mis. user bawaan service postgres). Bila role
 runtime belum sempat dibuat, sementara boleh memakai role pemilik, tapi catat sebagai utang launch gate.
 
+**Langkah 1b — Pisahkan akses database dev dan production (sekali saja, Console `postgres`)**
+
+Dua database di server PostgreSQL yang sama: `novara_hipmi_dev` (development, dipakai laptop lewat SSH tunnel,
+role `novara_dev`) dan `novara_hipmi` (production, dipakai service `backend`, role `hipmi_runtime` + role migrasi).
+Kunci supaya tiap role hanya bisa masuk ke database miliknya. Jalankan berurutan (GRANT dulu, baru REVOKE):
+
+```sql
+-- Production: hanya role production yang boleh connect.
+GRANT CONNECT ON DATABASE novara_hipmi TO hipmi_runtime, <role_migrasi>;
+REVOKE CONNECT ON DATABASE novara_hipmi FROM PUBLIC;
+REVOKE CONNECT ON DATABASE novara_hipmi FROM novara_dev;
+-- Development: hanya role dev yang boleh connect.
+GRANT CONNECT ON DATABASE novara_hipmi_dev TO novara_dev;
+REVOKE CONNECT ON DATABASE novara_hipmi_dev FROM PUBLIC;
+```
+
+Cek: `\l` menampilkan hak akses (`Access privileges`) kedua database; `novara_dev` tidak boleh tercantum di `novara_hipmi`.
+Superuser tetap bisa mengakses keduanya (dipakai hanya untuk administrasi).
+
 **Langkah 2 — Backup**
 
 - [ ] Buat backup `novara_hipmi` (tab Backups service `postgres`, atau Console: `pg_dump -U <role> -d novara_hipmi -Fc -f /tmp/pra-migrasi.dump`
@@ -464,7 +483,7 @@ Memakai `DATABASE_URL` service (role runtime). Script akan meminta konfirmasi na
 HIPMI_ALLOW_PRODUCTION_DB=1 ADMIN_EMAIL=<email-admin-panitia> npm run bootstrap:production -w backend
 ```
 
-- [ ] Output: `Bootstrap selesai: event break-the-court-vol-1 dibuat (DRAFT, ...); akun ADMIN dibuat.`
+- [ ] Output: `Bootstrap selesai: event hipmi-beyond-the-court dibuat (DRAFT, ...); akun ADMIN dibuat.`
 - [ ] Akun developer (opsional, untuk menu Metode pembayaran):
   `HIPMI_ALLOW_PRODUCTION_DB=1 ADMIN_ROLE=DEVELOPER ADMIN_EMAIL=<email-dev> npm run bootstrap:production -w backend`
   (event dilewati otomatis; isi password developer yang **berbeda**).
@@ -493,6 +512,25 @@ HIPMI_ALLOW_PRODUCTION_DB=1 ADMIN_EMAIL=<email-admin-panitia> npm run bootstrap:
 
 Rollback: Deployments → redeploy commit sebelumnya. Migration tidak di-rollback otomatis: pulihkan dari backup
 langkah 2 bila skema rusak (konsultasikan dulu).
+
+## Pemisahan database development dan production
+
+| | Development | Production |
+|---|---|---|
+| Database | `novara_hipmi_dev` (+ lokal `hipmi_padel_dev`, tes `hipmi_padel_test`) | `novara_hipmi` |
+| Dipakai oleh | `npm run dev` di laptop lewat SSH tunnel `127.0.0.1:15432` | service EasyPanel `backend` (`hipmi-padel_postgres:5432`) |
+| Role | `novara_dev` | `hipmi_runtime` (aplikasi), role migrasi (hanya `db:deploy`) |
+| File upload | `backend/.private-uploads` di laptop | volume `/data/private-uploads` |
+| Email | hanya ke `EMAIL_DEV_ALLOWLIST`, sisanya file pratinjau | email sungguhan ke peserta |
+
+Pengaman di kode (berlaku otomatis):
+- Backend dengan `NODE_ENV` selain production hanya mau start memakai DB dev/lokal yang di-allowlist dan menolak `novara_hipmi`.
+- Backend `NODE_ENV=production` hanya mau start memakai `novara_hipmi` dan menolak DB dev/test (`assertProductionDatabase`).
+- Prisma CLI menolak production kecuali `migrate deploy|status` dengan `HIPMI_ALLOW_PRODUCTION_DB=1`; `db:seed` dan `admin:create` hanya untuk dev; `bootstrap:production` hanya untuk production.
+- Tes otomatis hanya memakai `hipmi_padel_test` lokal.
+
+Pengaman di server: hak `CONNECT` per role (Langkah 1b). Data tidak pernah disalin antar database; isi production
+(event, harga, rekening, akun admin) diisi ulang lewat panel admin production, bukan disalin dari dev.
 
 ## Launch gates
 

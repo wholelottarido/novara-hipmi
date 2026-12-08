@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert, Skeleton } from "@/components/ui/feedback";
 import { TENTATIVE_NOTE, formatEventDay, formatEventHours, formatMeeting } from "@/lib/event-schedule";
-import { fetchMyTicket } from "@/lib/registrations";
+import { fetchMyTicket } from "@/lib/registrations";
+import { VenueLink } from "@/components/venue-link";
 
 type State = { kind: "loading" } | { kind: "ready"; ticket: RegistrationTicketView; qr: string } | { kind: "error"; message: string };
 
@@ -71,7 +72,7 @@ export function TicketCard() {
         </div>
         <div>
           <dt><MapPin aria-hidden="true" /> Venue</dt>
-          <dd>{ticket.event.schedule.venue ?? "TBA"}</dd>
+          <dd><VenueLink schedule={ticket.event.schedule} address /></dd>
         </div>
         <div className="eticket-when-wide">
           <dt><Users aria-hidden="true" /> Technical meeting</dt>

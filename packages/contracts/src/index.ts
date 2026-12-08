@@ -207,8 +207,27 @@ export interface EventScheduleView {
   startsAt: string | null;
   endsAt: string | null;
   venue: string | null;
+  /** Full street address of the venue; null = not announced. */
+  venueAddress: string | null;
+  /** Google Maps link (https, Google Maps host only); the venue name links here when set. */
+  venueMapsUrl: string | null;
   technicalMeetingAt: string | null;
   confirmed: boolean;
+}
+
+const MAPS_HOSTS = ["maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com", "www.google.co.id", "google.co.id"];
+/** True for https Google Maps links (share links `maps.app.goo.gl/...` or `google.com/maps/...`). */
+export function isGoogleMapsUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || !MAPS_HOSTS.includes(url.hostname)) return false;
+  if (url.hostname === "maps.app.goo.gl" || url.hostname === "maps.google.com") return true;
+  if (url.hostname === "goo.gl") return url.pathname.startsWith("/maps");
+  return url.pathname.startsWith("/maps");
 }
 
 const offsetDateTime = z.iso.datetime({ offset: true, message: "Format tanggal/jam tidak valid." });
@@ -219,6 +238,13 @@ export const eventScheduleUpdateRequestSchema = z
     startsAt: offsetDateTime.nullable(),
     endsAt: offsetDateTime.nullable(),
     venue: z.string().trim().max(120, "Venue maksimal 120 karakter."),
+    venueAddress: z.string().trim().max(300, "Alamat maksimal 300 karakter.").default(""),
+    venueMapsUrl: z
+      .string()
+      .trim()
+      .max(500, "Link maksimal 500 karakter.")
+      .refine((value) => value === "" || isGoogleMapsUrl(value), "Gunakan link Google Maps (https://maps.app.goo.gl/... atau https://www.google.com/maps/...).")
+      .default(""),
     technicalMeetingAt: offsetDateTime.nullable(),
     confirmed: z.boolean(),
     expectedUpdatedAt: z.iso.datetime()
@@ -230,7 +256,7 @@ export const eventScheduleUpdateRequestSchema = z
     }
     if (value.confirmed && !value.startsAt) ctx.addIssue({ code: "custom", path: ["confirmed"], message: "Jadwal final wajib punya tanggal & jam mulai." });
   });
-export type EventScheduleUpdateRequest = z.infer<typeof eventScheduleUpdateRequestSchema>;
+export type EventScheduleUpdateRequest = z.input<typeof eventScheduleUpdateRequestSchema>;
 
 export const eventStatusUpdateRequestSchema = z.object({
   status: eventStatusSchema,

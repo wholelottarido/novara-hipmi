@@ -3,6 +3,7 @@
  * true (e.g. a ticket revoked after approval, a rejection already fixed) is skipped instead of being sent.
  * Every participant-supplied value is HTML-escaped. Links open "Tiket saya" with the private access token.
  */
+import { readFileSync } from "node:fs";
 import QRCode from "qrcode";
 import { FOLLOW_ACCOUNTS, type EventScheduleView } from "@hipmi/contracts";
 import type { Database } from "../../infrastructure/prisma.js";
@@ -12,6 +13,24 @@ import { guestPayload, ticketPayload, type TicketCrypto } from "../tickets/ticke
 import type { MailMessage } from "./mail-transport.js";
 
 export type RenderResult = { message: MailMessage } | { skip: string };
+
+/**
+ * Official event banner (organizer artwork, 1200×300 JPEG resized from frontend/public/assets/logos/header.jpeg),
+ * embedded inline (cid) so it shows without loading remote images. Path works from src/ and dist/.
+ */
+const HEADER_CID = "event-header";
+let headerImage: Buffer | null | undefined;
+function emailHeader(): Buffer | null {
+  if (headerImage === undefined) {
+    try {
+      headerImage = readFileSync(new URL("../../../assets/email-header.jpg", import.meta.url));
+    } catch {
+      headerImage = null; // Missing asset: send without the banner rather than failing the email.
+    }
+  }
+  return headerImage;
+}
+const HEADER_ALT = "HIPMI Beyond the Court: Mini Tournament &amp; Funmatch";
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -48,7 +67,7 @@ const scheduleLine = (schedule: EventScheduleView, options: { meeting?: boolean 
   return `Jadwal: ${text.when}${text.tentative ? " (dapat berubah)" : ""}. Venue: ${text.venue}.${options.meeting ? ` Technical meeting: ${text.meeting}.` : ""}`;
 };
 
-interface Frame {
+export interface Frame {
   preheader: string;
   /** Small lime label above the headline, e.g. "TIKET RESMI". */
   eyebrow: string;
@@ -66,10 +85,10 @@ const BODY = "'DM Sans',Arial,Helvetica,sans-serif";
 
 /**
  * Table-based layout (email clients ignore most modern CSS) mirroring the website's Option B look:
- * white header with the HIPMI PADEL wordmark, electric-blue hero with lime eyebrow and an uppercase display
+ * official event banner (inline image), electric-blue hero with lime eyebrow and an uppercase display
  * headline, lime CTA with ink text (like the site's "Daftar" button), ink footer.
  */
-function layout(frame: Frame): string {
+export function layout(frame: Frame): string {
   const rows = frame.rows
     .map(
       ([label, value]) =>
@@ -87,12 +106,8 @@ function layout(frame: Frame): string {
 <span style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(frame.preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f6f2"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-<tr><td style="background:#ffffff;padding:18px 28px;border-radius:12px 12px 0 0">
-  <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-    <td style="width:26px;height:26px;background:#233bc5;border-radius:3px;transform:skewX(-12deg)">&nbsp;</td>
-    <td style="width:10px;height:10px;padding:0"><div style="width:10px;height:10px;background:#d0f544;border-radius:50%;margin:14px 0 0 -8px;border:2px solid #ffffff"></div></td>
-    <td style="padding-left:10px;font:900 18px/1 ${DISPLAY};color:#101828;letter-spacing:-0.2px">HIPMI PADEL<br><span style="font:700 10px/1.6 ${BODY};letter-spacing:2.5px;color:#8a94a6">PT UNJ / 2026</span></td>
-  </tr></table>
+<tr><td style="background:#1f2a8f;border-radius:12px 12px 0 0;overflow:hidden;font-size:0;line-height:0">
+  ${emailHeader() ? `<img src="cid:${HEADER_CID}" width="600" alt="${HEADER_ALT}" style="display:block;width:100%;max-width:600px;height:auto;border:0;border-radius:12px 12px 0 0;color:#ffffff;font:900 20px/1.3 ${DISPLAY}">` : `<p style="margin:0;padding:22px 28px;font:900 20px/1.2 ${DISPLAY};color:#ffffff">HIPMI BEYOND THE COURT</p>`}
 </td></tr>
 <tr><td style="background:#233bc5;padding:34px 28px 30px;border-bottom:6px solid #d0f544">
   <p style="margin:0 0 12px;font:700 12px/1 ${BODY};letter-spacing:3px;text-transform:uppercase;color:#d0f544">&#9472;&#9472; ${escapeHtml(frame.eyebrow)}</p>
@@ -106,7 +121,7 @@ function layout(frame: Frame): string {
   <p style="margin:24px 0 0;font:400 13px/1.6 ${BODY};color:#5b6475">${frame.footer}</p>
 </td></tr>
 <tr><td style="background:#101828;padding:22px 28px;border-radius:0 0 12px 12px">
-  <p style="margin:0;font:900 16px/1 ${DISPLAY};color:#ffffff;letter-spacing:-0.2px">HIPMI PADEL</p>
+  <p style="margin:0;font:900 16px/1 ${DISPLAY};color:#ffffff;letter-spacing:-0.2px">HIPMI BEYOND THE COURT</p>
   <p style="margin:8px 0 0;font:400 12px/1.6 ${BODY};color:#c3cadb">&copy; 2026 HIPMI PT UNJ &times; Novara. Email otomatis &mdash; jangan balas email ini untuk mengirim bukti pembayaran.</p>
 </td></tr>
 </table></td></tr></table></body></html>`;
@@ -122,6 +137,13 @@ export class EmailRenderer {
   ) {}
 
   async render(row: { id: string; kind: string; registrationId: string | null; guestId: string | null }): Promise<RenderResult> {
+    const result = await this.renderContent(row);
+    const header = emailHeader();
+    if (!("message" in result) || !header) return result;
+    return { message: { ...result.message, attachments: [...result.message.attachments, { filename: "hipmi-beyond-the-court.jpg", content: header, contentType: "image/jpeg", cid: HEADER_CID }] } };
+  }
+
+  private async renderContent(row: { id: string; kind: string; registrationId: string | null; guestId: string | null }): Promise<RenderResult> {
     if (row.kind === "GUEST_INVITATION") return row.guestId ? this.renderGuest(row.id, row.guestId) : { skip: "tamu tidak ditemukan" };
     if (!row.registrationId) return { skip: "penerima tidak ditemukan" };
     const registration = await this.db.registration.findUnique({

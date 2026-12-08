@@ -22,6 +22,7 @@ import type {
   PublicEventView,
   RegistrationState
 } from "@hipmi/contracts";
+import { isGoogleMapsUrl } from "@hipmi/contracts";
 import { AppError } from "../../http/app-error.js";
 import { readManualBank, readManualQris } from "../payment-settings/payment-settings.js";
 import type { Database } from "../../infrastructure/prisma.js";
@@ -108,10 +109,14 @@ export function readSchedule(event: {
   const content = event.publishedContent && typeof event.publishedContent === "object" ? (event.publishedContent as Record<string, unknown>) : {};
   const extra = content.schedule && typeof content.schedule === "object" ? (content.schedule as Record<string, unknown>) : {};
   const endsAt = typeof extra.endsAt === "string" && !Number.isNaN(Date.parse(extra.endsAt)) ? new Date(extra.endsAt).toISOString() : null;
+  const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+  const mapsUrl = text(extra.venueMapsUrl);
   return {
     startsAt: event.eventDate?.toISOString() ?? null,
     endsAt: event.eventDate ? endsAt : null,
     venue: event.venue?.trim() || null,
+    venueAddress: text(extra.venueAddress),
+    venueMapsUrl: mapsUrl && isGoogleMapsUrl(mapsUrl) ? mapsUrl : null,
     technicalMeetingAt: event.technicalMeetingAt?.toISOString() ?? null,
     confirmed: Boolean(event.eventDate) && extra.confirmed === true
   };
@@ -391,7 +396,12 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
         technicalMeetingAt: input.technicalMeetingAt ? new Date(input.technicalMeetingAt) : null,
         publishedContent: {
           ...content,
-          schedule: { endsAt: startsAt && input.endsAt ? new Date(input.endsAt).toISOString() : null, confirmed: Boolean(startsAt) && input.confirmed }
+          schedule: {
+            endsAt: startsAt && input.endsAt ? new Date(input.endsAt).toISOString() : null,
+            confirmed: Boolean(startsAt) && input.confirmed,
+            venueAddress: input.venueAddress || null,
+            venueMapsUrl: input.venueMapsUrl || null
+          }
         }
       };
       const updated = await tx.event.updateMany({ where: { id: event.id, updatedAt: event.updatedAt }, data });

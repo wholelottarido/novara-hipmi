@@ -1,6 +1,7 @@
 "use client";
 
 import type { AdminCategoryView, AdminEventSettingsView, EventStatusName, RegistrationState } from "@hipmi/contracts";
+import { isGoogleMapsUrl } from "@hipmi/contracts";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
@@ -620,7 +621,7 @@ function ExtrasEditor({
   );
 }
 
-type ScheduleDraft = { title: string; date: string; start: string; end: string; venue: string; meetingDate: string; meetingTime: string; confirmed: boolean };
+type ScheduleDraft = { title: string; date: string; start: string; end: string; venue: string; venueAddress: string; venueMapsUrl: string; meetingDate: string; meetingTime: string; confirmed: boolean };
 
 const toScheduleDraft = (event: AdminEventSettingsView["event"]): ScheduleDraft => {
   const start = toWib(event.schedule.startsAt);
@@ -631,6 +632,8 @@ const toScheduleDraft = (event: AdminEventSettingsView["event"]): ScheduleDraft 
     start: start.time,
     end: toWib(event.schedule.endsAt).time,
     venue: event.schedule.venue ?? "",
+    venueAddress: event.schedule.venueAddress ?? "",
+    venueMapsUrl: event.schedule.venueMapsUrl ?? "",
     meetingDate: meeting.date,
     meetingTime: meeting.time,
     confirmed: event.schedule.confirmed
@@ -676,6 +679,7 @@ function ScheduleEditor({
     if (draft.end && !draft.date) local.end = "Isi tanggal & jam mulai terlebih dahulu.";
     if (draft.end && draft.start && draft.end <= draft.start) local.end = "Jam selesai harus setelah jam mulai.";
     if (Boolean(draft.meetingDate) !== Boolean(draft.meetingTime)) local.meetingDate = "Isi tanggal dan jam technical meeting, atau kosongkan keduanya.";
+    if (draft.venueMapsUrl.trim() && !isGoogleMapsUrl(draft.venueMapsUrl.trim())) local.venueMapsUrl = "Gunakan link Google Maps (https://maps.app.goo.gl/... atau https://www.google.com/maps/...).";
     if (draft.confirmed && !draft.date) local.confirmed = "Jadwal final wajib punya tanggal & jam mulai.";
     if (Object.keys(local).length > 0) {
       setErrors(local);
@@ -688,6 +692,8 @@ function ScheduleEditor({
         startsAt: fromWib(draft.date, draft.start),
         endsAt: fromWib(draft.date, draft.end),
         venue: draft.venue,
+        venueAddress: draft.venueAddress,
+        venueMapsUrl: draft.venueMapsUrl.trim(),
         technicalMeetingAt: fromWib(draft.meetingDate, draft.meetingTime),
         confirmed: draft.confirmed,
         expectedUpdatedAt: event.updatedAt
@@ -735,6 +741,8 @@ function ScheduleEditor({
         <TextField label="Jam mulai (WIB)" type="time" value={draft.start} onChange={(changeEvent) => set("start", changeEvent.target.value)} error={errors.start} />
         <TextField label="Jam selesai (WIB)" type="time" value={draft.end} onChange={(changeEvent) => set("end", changeEvent.target.value)} error={errors.end} hint="Opsional." />
         <TextField label="Venue" maxLength={120} value={draft.venue} onChange={(changeEvent) => set("venue", changeEvent.target.value)} error={errors.venue} hint="Kosong = TBA." />
+        <TextField label="Link Google Maps" type="url" inputMode="url" maxLength={500} placeholder="https://maps.app.goo.gl/..." value={draft.venueMapsUrl} onChange={(changeEvent) => set("venueMapsUrl", changeEvent.target.value)} error={errors.venueMapsUrl} hint="Opsional. Nama venue di halaman peserta jadi tautan ke Maps." />
+        <TextField className="settings-span" label="Detail alamat" maxLength={300} placeholder="Jalan, nomor, kelurahan, kota" value={draft.venueAddress} onChange={(changeEvent) => set("venueAddress", changeEvent.target.value)} error={errors.venueAddress} hint="Opsional. Tampil di bawah nama venue." />
         <TextField label="Tanggal technical meeting" type="date" value={draft.meetingDate} onChange={(changeEvent) => set("meetingDate", changeEvent.target.value)} error={errors.meetingDate} hint="Target tiket terkirim H-3 sebelumnya." />
         <TextField label="Jam technical meeting (WIB)" type="time" value={draft.meetingTime} onChange={(changeEvent) => set("meetingTime", changeEvent.target.value)} />
       </div>

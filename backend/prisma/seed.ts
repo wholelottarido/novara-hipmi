@@ -38,7 +38,7 @@ async function main() {
     update: {},
     create: {
       slug: SLUG,
-      title: "BREAK THE COURT: VOLUME 1 (Demo)",
+      title: "HIPMI BEYOND THE COURT (Demo)",
       status: "DRAFT",
       timezone: "Asia/Jakarta",
       // Placeholder schedule (not final) until the organizer confirms the date.

@@ -221,3 +221,7 @@ ADMIN, DEVELOPER (SCANNER 403). `Cache-Control: no-store`.
 - Developer: Midtrans readiness/adapter (F10-T03).
 
 Endpoints move from planned to implemented only when routes, authorization, validation and tests exist. See `IMPLEMENTATION_PLAN.md` for task ownership.
+
+## Venue: alamat & Google Maps (2026-12-08)
+
+`PUT /admin/event/schedule` menerima `venueAddress` (string ≤300, opsional) dan `venueMapsUrl` (kosong atau link https Google Maps: `maps.app.goo.gl/...`, `google.com/maps/...`; selain itu 422). `EventScheduleView` (publik, status, tiket, admin) memuat `venueAddress` dan `venueMapsUrl` (null bila kosong).

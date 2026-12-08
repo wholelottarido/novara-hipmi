@@ -3,7 +3,7 @@ import { PREVIEW_MODE } from "./preview";
 
 const JAKARTA = "Asia/Jakarta";
 
-export const EMPTY_SCHEDULE: EventScheduleView = { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false };
+export const EMPTY_SCHEDULE: EventScheduleView = { startsAt: null, endsAt: null, venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false };
 
 /**
  * Client Review Mode has no backend: it shows the organizer's working placeholder date
@@ -14,6 +14,8 @@ const PREVIEW_SCHEDULE: EventScheduleView = {
   startsAt: "2026-12-12T15:00:00+07:00",
   endsAt: "2026-12-12T21:00:00+07:00",
   venue: null,
+  venueAddress: null,
+  venueMapsUrl: null,
   technicalMeetingAt: null,
   confirmed: false
 };

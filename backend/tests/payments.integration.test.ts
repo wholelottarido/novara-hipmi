@@ -345,6 +345,8 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
     const ticketMail = delivered.find((message) => message.subject.startsWith("Tiket"));
     expect(ticketMail?.attachments[0]).toMatchObject({ cid: "ticket-qr", contentType: "image/png" });
     expect(ticketMail?.attachments[0]?.content.subarray(0, 4).toString("hex")).toBe("89504e47");
+    expect(ticketMail?.attachments.at(-1)).toMatchObject({ cid: "event-header", contentType: "image/jpeg" });
+    expect(ticketMail?.html).toContain("cid:event-header");
     expect(ticketMail?.html).toContain("cid:ticket-qr");
     // No date set on the test event: schedule rows say TBA (never an invented date).
     expect(ticketMail?.html).toContain("Jadwal acara");

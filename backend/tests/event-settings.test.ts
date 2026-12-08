@@ -1,4 +1,5 @@
 import type { AdminCategoryView, AdminEventSettingsView, CategoryUpdateRequest, EventExtrasUpdateRequest, EventScheduleUpdateRequest, EventScheduleView, EventStatusName } from "@hipmi/contracts";
+import { isGoogleMapsUrl } from "@hipmi/contracts";
 import request from "supertest";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -34,24 +35,36 @@ describe("computeAvailability", () => {
     expect(benefitKey("!!!")).toBe("benefit");
   });
 
+  it("reads venue address and accepts only Google Maps links", () => {
+    const base = { eventDate: null, venue: "Padel Barn Kemang", technicalMeetingAt: null };
+    expect(readSchedule({ ...base, publishedContent: { schedule: { venueAddress: " Jl. Kemang Raya 1 ", venueMapsUrl: "https://maps.app.goo.gl/AbC123" } } })).toMatchObject({ venueAddress: "Jl. Kemang Raya 1", venueMapsUrl: "https://maps.app.goo.gl/AbC123" });
+    expect(readSchedule({ ...base, publishedContent: { schedule: { venueMapsUrl: "https://evil.example/maps" } } }).venueMapsUrl).toBeNull();
+    expect(isGoogleMapsUrl("https://www.google.com/maps/place/Padel")).toBe(true);
+    expect(isGoogleMapsUrl("http://maps.app.goo.gl/AbC")).toBe(false);
+    expect(isGoogleMapsUrl("https://www.google.com/search?q=x")).toBe(false);
+    expect(isGoogleMapsUrl("javascript:alert(1)")).toBe(false);
+  });
+
   it("reads the schedule: placeholder flag, end time only with a start, blank venue = TBA", () => {
     const eventDate = new Date("2026-12-12T08:00:00.000Z");
     expect(readSchedule({ eventDate, venue: " ", technicalMeetingAt: null, publishedContent: { schedule: { endsAt: "2026-12-12T14:00:00.000Z", confirmed: false } } })).toEqual({
       startsAt: "2026-12-12T08:00:00.000Z",
       endsAt: "2026-12-12T14:00:00.000Z",
       venue: null,
+      venueAddress: null,
+      venueMapsUrl: null,
       technicalMeetingAt: null,
       confirmed: false
     });
     expect(readSchedule({ eventDate: null, venue: null, technicalMeetingAt: null, publishedContent: { schedule: { endsAt: "2026-12-12T14:00:00.000Z", confirmed: true } } })).toMatchObject({ endsAt: null, confirmed: false });
-    expect(scheduleText({ startsAt: "2026-12-12T08:00:00.000Z", endsAt: "2026-12-12T14:00:00.000Z", venue: null, technicalMeetingAt: null, confirmed: false })).toEqual({
+    expect(scheduleText({ startsAt: "2026-12-12T08:00:00.000Z", endsAt: "2026-12-12T14:00:00.000Z", venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false })).toEqual({
       when: "Sabtu, 12 Desember 2026 · 15.00–21.00 WIB",
       venue: "TBA",
       meeting: "TBA",
       tentative: true
     });
-    expect(scheduleText({ startsAt: null, endsAt: null, venue: null, technicalMeetingAt: "2026-12-11T12:00:00.000Z", confirmed: false }).meeting).toBe("Jumat, 11 Desember 2026 · 19.00 WIB");
-    expect(scheduleText({ startsAt: null, endsAt: null, venue: "GOR Uji", technicalMeetingAt: null, confirmed: false })).toEqual({ when: "TBA", venue: "GOR Uji", meeting: "TBA", tentative: false });
+    expect(scheduleText({ startsAt: null, endsAt: null, venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: "2026-12-11T12:00:00.000Z", confirmed: false }).meeting).toBe("Jumat, 11 Desember 2026 · 19.00 WIB");
+    expect(scheduleText({ startsAt: null, endsAt: null, venue: "GOR Uji", venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false })).toEqual({ when: "TBA", venue: "GOR Uji", meeting: "TBA", tentative: false });
   });
 
   it("reads shared extras from publishedContent, falling back to category benefits", () => {
@@ -99,7 +112,7 @@ class MemoryEventSettings implements EventSettingsRepository {
   status: EventStatusName = "DRAFT";
   category: AdminCategoryView = { ...CATEGORY };
   extras: EventExtras = { benefits: [], tournamentPrize: "", adminFeeIdr: 0, whatsappGroups: { TOURNAMENT: "", FUN_MATCH: "" } };
-  schedule: EventScheduleView = { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false };
+  schedule: EventScheduleView = { startsAt: null, endsAt: null, venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false };
   read(): Promise<AdminEventSettingsView> {
     return Promise.resolve({
       event: { id: "e", slug: "demo", title: this.title, status: this.status, updatedAt: "2026-12-06T10:00:00.000Z", ...this.extras, schedule: this.schedule },
@@ -120,7 +133,7 @@ class MemoryEventSettings implements EventSettingsRepository {
   updateEventSchedule(input: EventScheduleUpdateRequest) {
     const before = { title: this.title, ...this.schedule };
     this.title = input.title;
-    this.schedule = { startsAt: input.startsAt, endsAt: input.endsAt, venue: input.venue || null, technicalMeetingAt: input.technicalMeetingAt, confirmed: input.confirmed };
+    this.schedule = { startsAt: input.startsAt, endsAt: input.endsAt, venue: input.venue || null, venueAddress: input.venueAddress || null, venueMapsUrl: input.venueMapsUrl || null, technicalMeetingAt: input.technicalMeetingAt, confirmed: input.confirmed };
     return Promise.resolve({ before, after: { title: this.title, ...this.schedule } });
   }
   updateEventExtras(input: EventExtrasUpdateRequest) {
@@ -172,7 +185,7 @@ describe("public event API", () => {
     const { app, settings } = setup();
     const draft = await request(app).get("/api/v1/public/event");
     expect(draft.status).toBe(200);
-    expect(draft.body).toEqual({ data: { published: false, schedule: { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false } } });
+    expect(draft.body).toEqual({ data: { published: false, schedule: { startsAt: null, endsAt: null, venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false } } });
     expect(draft.headers["cache-control"]).toBe("public, max-age=15");
 
     settings.status = "PUBLISHED";
@@ -198,7 +211,7 @@ describe("public event API", () => {
         tournamentPrize: "",
         adminFeeIdr: 0,
         whatsappGroups: { TOURNAMENT: "https://chat.whatsapp.com/Secret1234567", FUN_MATCH: "" },
-        schedule: { startsAt: null, endsAt: null, venue: null, technicalMeetingAt: null, confirmed: false }
+        schedule: { startsAt: null, endsAt: null, venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false }
       },
       categories: [{ ...CATEGORY, priceIdr: 175000, memberPriceIdr: 160000 }]
     });

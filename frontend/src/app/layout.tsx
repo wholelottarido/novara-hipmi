@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Archivo_Black, DM_Sans, Permanent_Marker } from "next/font/google";
+import { Archivo_Black, DM_Sans } from "next/font/google";
 import { PreviewBadge } from "@/components/preview/preview-badge";
 import { PREVIEW_MODE } from "@/lib/preview";
 import "./globals.css";
@@ -9,14 +9,6 @@ const display = Archivo_Black({
   weight: "400",
   subsets: ["latin"],
   variable: "--font-loaded-display",
-  display: "swap"
-});
-
-/** Spray-paint tag ("Vol. 1") in the hero only. Permanent Marker, Apache License 2.0, self-hosted by next/font. */
-const tag = Permanent_Marker({
-  weight: "400",
-  subsets: ["latin"],
-  variable: "--font-loaded-tag",
   display: "swap"
 });
 
@@ -35,7 +27,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id" className={`${display.variable} ${body.variable} ${tag.variable}`}>
+    <html lang="id" className={`${display.variable} ${body.variable}`}>
       <body>
         <a className="skip-link" href="#main-content">Lewati ke konten</a>
         {children}

@@ -2,7 +2,7 @@ import type { AdminRole } from "@hipmi/contracts";
 import type { Prisma } from "../generated/prisma/client.js";
 
 /** Data written by `npm run bootstrap:production` (see prisma/bootstrap-production.ts). */
-export const BOOTSTRAP_EVENT = { slug: "break-the-court-vol-1", title: "BREAK THE COURT: VOLUME 1" } as const;
+export const BOOTSTRAP_EVENT = { slug: "hipmi-beyond-the-court", title: "HIPMI BEYOND THE COURT" } as const;
 
 export interface BootstrapAdminInput {
   email: string;

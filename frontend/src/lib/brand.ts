@@ -1,10 +1,10 @@
 /**
- * Public event name (owner decision 2026-12-07). The hero and page metadata use this constant so the
+ * Public event name (owner decision 2026-12-08: "HIPMI BEYOND THE COURT", replaces "BREAK THE COURT: VOLUME 1"). The hero and page metadata use this constant so the
  * Client Review Mode (no backend) shows it too; tickets, emails and registration pages use `Event.title`,
  * which admins edit in Pengaturan acara → "Nama & jadwal acara".
  */
-export const EVENT_NAME = "BREAK THE COURT: VOLUME 1";
-export const EVENT_NAME_TITLE = "Break the Court: Volume 1";
+export const EVENT_NAME = "HIPMI BEYOND THE COURT";
+export const EVENT_NAME_TITLE = "HIPMI Beyond the Court";
 export const EVENT_HOSTS = "HIPMI PT UNJ × Novara";
 
 export interface BrandLogo {

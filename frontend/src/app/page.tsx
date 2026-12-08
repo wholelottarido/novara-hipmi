@@ -7,7 +7,8 @@ import { SiteHeader } from "@/components/landing/site-header";
 import { TENTATIVE_NOTE, formatEventDay, formatEventHours, formatEventStamp, formatMeeting, scheduleOf } from "@/lib/event-schedule";
 import { EVENT_NAME } from "@/lib/brand";
 import { formatRupiah } from "@/lib/format";
-import { CATEGORY_SLUG, REGISTRATION_LABEL, loadPublicEvent } from "@/lib/public-event";
+import { CATEGORY_SLUG, REGISTRATION_LABEL, loadPublicEvent } from "@/lib/public-event";
+import { VenueLink } from "@/components/venue-link";
 import {
   HeroSequence,
   HeroSequenceItem,
@@ -142,18 +143,9 @@ export default async function HomePage() {
               <HeroSequenceItem index={0}><p className="eyebrow eyebrow-on-blue">HIPMI PT UNJ presents</p></HeroSequenceItem>
               <HeroSequenceItem index={1}>
                 <h1 id="hero-title" className="hero-title hero-title-name" aria-label={EVENT_NAME}>
-                  <span aria-hidden="true">Break</span>
-                  <span aria-hidden="true">the</span>
-                  <span aria-hidden="true" className="hero-title-accent hero-title-court">
-                    Court
-                    <span className="hero-tag">
-                      <svg className="hero-tag-stroke" viewBox="0 0 220 60" preserveAspectRatio="none" focusable="false">
-                        <path d="M6 40 C 40 22, 90 50, 130 30 S 200 18, 214 26" />
-                        <path d="M18 50 C 70 40, 120 56, 204 40" />
-                      </svg>
-                      <span className="hero-tag-text">Vol. 1</span>
-                    </span>
-                  </span>
+                  <span aria-hidden="true" className="hero-title-accent">HIPMI</span>
+                  <span aria-hidden="true">Beyond</span>
+                  <span aria-hidden="true">the <span className="hero-title-accent">Court</span></span>
                 </h1>
               </HeroSequenceItem>
               <HeroSequenceItem index={2}>
@@ -217,7 +209,7 @@ export default async function HomePage() {
                 </div>
                 <div>
                   <dt><MapPin aria-hidden="true" /> Venue</dt>
-                  <dd>{schedule.venue ?? "TBA · diumumkan segera"}</dd>
+                  <dd><VenueLink schedule={schedule} fallback="TBA · diumumkan segera" address /></dd>
                 </div>
                 <div>
                   <dt><Users aria-hidden="true" /> Technical meeting</dt>

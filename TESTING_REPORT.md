@@ -442,3 +442,19 @@ Simulasi EasyPanel pada salinan bersih repo (`git ls-files -co --exclude-standar
 - Formulir: langkah Periksa tidak lagi menampilkan nominal (agar mengganti pilihan delegasi tidak memperlihatkan selisih harga); rincian harga + biaya admin + total tampil di langkah Bayar dari server.
 - Nilai 160.000/175.000 **belum** diisi di DB dev (menunggu migration DB dev VPS); diisi admin lewat Pengaturan acara.
 - Tes: backend 15 file / 108 tes PASS; frontend 26 PASS; tsc + eslint PASS; build backend + frontend normal PASS. Belum dicek visual di browser (DB dev belum dimigrasi).
+
+## 2026-12-08 (sesi 2s) — Pemisahan DB development vs production
+
+- Permintaan owner: dua database terpisah agar data dev dan production tidak tercampur. Sudah ada (`novara_hipmi_dev` vs `novara_hipmi`); celah yang ditutup: backend production sebelumnya tidak memeriksa target DB. Baru `assertProductionDatabase()` (`backend/src/infrastructure/database-target.ts`), dipanggil di `server.ts` saat `NODE_ENV=production`.
+- `DEPLOYMENT_GUIDE.md`: section "Pemisahan database development dan production" + Langkah 1b SQL `GRANT/REVOKE CONNECT` per role (dijalankan owner; agent tidak mengubah ACL production).
+- Tes: `tests/database-target.test.ts` 13 PASS (2 tes baru).
+
+## 2026-12-08 — Venue Maps, rename HIPMI BEYOND THE COURT, banner email
+
+| Cek | Hasil | Catatan |
+|---|---|---|
+| Backend vitest | PASS 111/111 | termasuk round-trip alamat/link Maps dan lampiran `cid:event-header` |
+| Frontend vitest | PASS 26/26 | |
+| tsc + eslint (FE/BE) | PASS | |
+| SMTP Gmail nyata | PASS | 1 email uji (data contoh) ke alamat owner atas permintaan owner |
+| Screenshot hero Edge 360/1280 | PASS | judul tidak overflow |

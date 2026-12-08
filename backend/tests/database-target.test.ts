@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assertDatabaseTarget,
+  assertProductionDatabase,
   isDestructivePrismaCommand,
   isOfflinePrismaCommand,
   minimumPasswordLength,
@@ -51,6 +52,20 @@ describe("database target allowlist", () => {
     } catch (error) {
       expect(String(error)).not.toContain("secret-c");
     }
+  });
+});
+
+describe("production backend database guard", () => {
+  it("accepts only the production database", () => {
+    expect(assertProductionDatabase(PROD_INTERNAL).database).toBe("novara_hipmi");
+  });
+
+  it("refuses development, test or missing databases in production", () => {
+    for (const url of [VPS_DEV, LOCAL_DEV, LOCAL_TEST, "postgresql://u:p@hipmi-padel_postgres:5432/novara_hipmi_dev"]) {
+      expect(() => assertProductionDatabase(url)).toThrow(/bukan database production/);
+    }
+    expect(() => assertProductionDatabase(undefined)).toThrow(/belum diisi/);
+    expect(() => assertProductionDatabase("postgresql://u:secret-z@hipmi-padel_postgres:5432/novara_hipmi_dev")).not.toThrow(/secret-z/);
   });
 });
 

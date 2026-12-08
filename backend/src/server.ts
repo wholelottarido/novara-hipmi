@@ -3,7 +3,7 @@ import { createApp, type AppDependencies } from "./app.js";
 import { AuthService } from "./auth/auth-service.js";
 import { PrismaAuditRecorder, PrismaAuthRepository } from "./auth/prisma-auth-repository.js";
 import { readConfig } from "./config.js";
-import { assertDatabaseTarget, safeLabel } from "./infrastructure/database-target.js";
+import { assertDatabaseTarget, assertProductionDatabase, safeLabel } from "./infrastructure/database-target.js";
 import { createPrismaClient } from "./infrastructure/prisma.js";
 import { PrivateStorage } from "./infrastructure/private-storage.js";
 import { TicketCrypto } from "./modules/tickets/ticket-crypto.js";
@@ -31,6 +31,9 @@ if (config.DATABASE_URL && config.SESSION_SECRET) {
     // Local development must use an allowlisted dev database (never production or the test DB).
     const target = assertDatabaseTarget(config.DATABASE_URL, "development");
     console.log(`Database: ${safeLabel(config.DATABASE_URL)} (${target.kind}).`);
+  } else {
+    // Production must use the production database only (never the dev or test database).
+    console.log(`Database: ${assertProductionDatabase(config.DATABASE_URL).label} (production).`);
   }
   const db = createPrismaClient(config.DATABASE_URL);
   disconnect = () => db.$disconnect();

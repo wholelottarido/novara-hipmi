@@ -13,7 +13,8 @@ import { formatRupiah } from "@/lib/format";
 import { AmountRows } from "./amount-rows";
 import { PaymentSection } from "./payment-section";
 import { ACCESS_FRAGMENT, exchangeAccessToken, fetchMyRegistration, forgetRegistration, lookupRegistration } from "@/lib/registrations";
-import { TicketCard } from "./ticket-card";
+import { TicketCard } from "./ticket-card";
+import { VenueLink } from "@/components/venue-link";
 
 type State =
   | { kind: "loading" }
@@ -140,7 +141,7 @@ export function TicketStatus() {
           <dt>Jadwal acara</dt>
           <dd>
             {data.event.schedule.startsAt ? `${formatEventDay(data.event.schedule.startsAt)} · ${formatEventHours(data.event.schedule)}` : "TBA"}
-            <span className="ticket-sub">Venue: {data.event.schedule.venue ?? "TBA"}</span>
+            <span className="ticket-sub">Venue: <VenueLink schedule={data.event.schedule} address /></span>
             <span className="ticket-sub">Technical meeting: {formatMeeting(data.event.schedule)}</span>
             {data.event.schedule.startsAt && !data.event.schedule.confirmed ? <span className="ticket-sub">{TENTATIVE_NOTE}</span> : null}
           </dd>

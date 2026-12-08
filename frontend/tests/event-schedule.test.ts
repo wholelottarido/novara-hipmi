@@ -12,7 +12,7 @@ describe("event schedule formatting (WIB)", () => {
   });
 
   it("formats the public labels in Jakarta time regardless of the runtime zone", () => {
-    const schedule = { startsAt: "2026-12-12T08:00:00.000Z", endsAt: "2026-12-12T14:00:00.000Z", venue: null, technicalMeetingAt: null, confirmed: false };
+    const schedule = { startsAt: "2026-12-12T08:00:00.000Z", endsAt: "2026-12-12T14:00:00.000Z", venue: null, venueAddress: null, venueMapsUrl: null, technicalMeetingAt: null, confirmed: false };
     expect(formatEventDay(schedule.startsAt)).toBe("Sabtu, 12 Desember 2026");
     expect(formatEventHours(schedule)).toBe("15.00–21.00 WIB");
     expect(formatEventHours({ ...schedule, startsAt: null })).toBe("TBA");

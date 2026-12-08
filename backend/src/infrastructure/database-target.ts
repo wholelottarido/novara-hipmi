@@ -84,6 +84,22 @@ export function assertDatabaseTarget(url: string | undefined, purpose: DatabaseP
   return { ...match, host, user };
 }
 
+/**
+ * The reverse guard: a production backend (NODE_ENV=production) only ever talks to the production
+ * database, so development/test data can never be served or mixed into production by a wrong URL.
+ */
+export function assertProductionDatabase(url: string | undefined): { database: string; label: string } {
+  if (!url) throw new DatabaseTargetError("DATABASE_URL production belum diisi.");
+  const { database } = describeDatabaseUrl(url);
+  const label = safeLabel(url);
+  if (!PRODUCTION_DATABASES.has(database)) {
+    throw new DatabaseTargetError(
+      `Ditolak: NODE_ENV=production tetapi ${label} bukan database production (${[...PRODUCTION_DATABASES].join(", ")}). Database development/test tidak boleh dipakai production.`
+    );
+  }
+  return { database, label };
+}
+
 /** Prisma subcommands that may drop or rewrite data and therefore need a disposable target. */
 export function isDestructivePrismaCommand(argv: string[]): boolean {
   const args = argv.map((arg) => arg.toLowerCase());
