@@ -126,3 +126,6 @@ Before every database-dependent task, read AGENT_ACCESS.md and DB_TUNNEL_SETUP.m
 - Microsoft Windows OpenSSH key management: https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement
 
 Limitations: only local Windows agents with authorized network access; not cloud agents. Gateway IP is dynamic and must be reviewed by owner if changed. SSH key passphrase must be loaded into ssh-agent when required. No server changes were made by generating this guide.
+
+**2026-12-08 — IP gateway berubah `172.18.0.3` → `172.18.0.4`** (gejala: `channel 1: open failed: connect failed: Connection refused`, Prisma P1001 walau port 15432 listening). Owner mengganti `PermitOpen` di `/etc/ssh/sshd_config.d/90-novara-tunnel.conf` dan `permitopen` di `/home/novara_tunnel/.ssh/authorized_keys`, `sshd -t && systemctl reload ssh`; `LocalForward` di `~/.ssh/config` laptop diubah agent atas izin owner. Cek IP: `PG=$(docker ps -q -f name=hipmi-padel_postgres); docker network inspect docker_gwbridge --format '{{range $id, $c := .Containers}}{{$id}} {{$c.IPv4Address}}{{"
+"}}{{end}}' | grep "^$PG"`. Terverifikasi: helper `started`, `prisma migrate status` up to date.

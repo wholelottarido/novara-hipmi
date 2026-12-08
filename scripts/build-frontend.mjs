@@ -24,6 +24,22 @@ const env = {
 const mode = env.NEXT_PUBLIC_PREVIEW_MODE === "true" ? "ON" : "OFF";
 console.log(`[build-frontend] Client Review Mode: ${mode} | telemetry disabled | node ${process.version}`);
 
+// Normal mode freezes the /api rewrite target into the build. On EasyPanel the service env value reached
+// `next build` EMPTY (2026-12-08), so the rewrite pointed at itself and every API call returned 404.
+// Railpack appears to expose service variables to the build with EMPTY values (NODE_ENV may be empty too),
+// so a Linux build without a value falls back to the documented EasyPanel internal host
+// (DEPLOYMENT_GUIDE: service `backend` in project `hipmi-padel`). Local Windows builds keep localhost.
+const EASYPANEL_BACKEND = "http://hipmi-padel_backend:4000";
+if (mode === "OFF") {
+  let backend = env.BACKEND_INTERNAL_URL?.trim();
+  if (!backend && (env.NODE_ENV === "production" || process.platform === "linux")) {
+    backend = EASYPANEL_BACKEND;
+    console.warn(`[build-frontend] BACKEND_INTERNAL_URL kosong saat build; memakai default ${EASYPANEL_BACKEND}`);
+  }
+  if (backend) env.BACKEND_INTERNAL_URL = backend;
+  console.log(`[build-frontend] /api rewrite -> ${backend || "http://localhost:4000 (default dev)"}`);
+}
+
 if (!nativePreflight()) process.exit(1);
 
 // Linux builds: preload a dlopen logger into every Node process of `next build` (Turbopack workers

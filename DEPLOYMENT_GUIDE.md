@@ -228,6 +228,21 @@ Sebelum insiden di atas, langkah Mise sempat gagal dan **diperbaiki manual oleh 
 di sisi server (bukan di repository): bisa hilang saat builder/Railpack di-update atau container dibuat ulang. Jika Mise
 gagal lagi, ulangi langkah tersebut atau perbarui versi Railpack/EasyPanel, lalu catat hasilnya di dokumen ini.
 
+**Terulang 2026-12-08** (deploy pertama service `frontend`; `backend` beberapa menit sebelumnya masih lolos):
+`Failed to ensure mise is installed: ... fork/exec /tmp/railpack/mise/mise-2026.1.3: no such file or directory`.
+Perbaikan (owner, SSH root ke VPS; container `easypanel.1.*`, bukan `easypanel-traefik`):
+
+```sh
+docker ps --format '{{.ID}}  {{.Names}}' | grep -i easypanel
+docker exec -it <ID easypanel.1.*> sh
+mkdir -p /tmp/railpack/mise && cd /tmp/railpack/mise
+wget -O mise-2026.1.3 https://github.com/jdx/mise/releases/download/v2026.1.3/mise-v2026.1.3-linux-x64-musl
+chmod +x mise-2026.1.3 && ./mise-2026.1.3 --version
+exit
+```
+
+Lalu Deploy ulang. File berada di `/tmp` container EasyPanel: hilang bila container/VPS di-restart; ulangi langkah ini.
+
 ## Troubleshooting
 
 | Gejala | Penyebab umum | Tindakan |
@@ -370,7 +385,7 @@ Sama seperti `frontend-preview` (Source, Install Command, Start Command, Domain 
 | Field | Nilai |
 |---|---|
 | Service Name | `frontend` |
-| Build Command | `npm run build:frontend` |
+| Build Command | `BACKEND_INTERNAL_URL=http://hipmi-padel_backend:4000 npm run build:frontend` |
 
 ```env
 NODE_ENV=production
@@ -382,6 +397,7 @@ BACKEND_INTERNAL_URL=http://hipmi-padel_backend:4000
 ```
 
 - **Jangan** mengisi `NEXT_PUBLIC_PREVIEW_MODE`. Log build wajib memuat `Client Review Mode: OFF`.
+- **Insiden 2026-12-08:** env service `BACKEND_INTERNAL_URL` sampai ke `next build` dalam keadaan **kosong**, sehingga rewrite menjadi `/api/:path*` → `/api/:path*` (semua API 404, walau SSR ke backend berhasil). Karena itu nilainya ditulis langsung di Build Command; `scripts/build-frontend.mjs` kini memakai default `http://hipmi-padel_backend:4000` bila nilainya kosong pada build Linux/production (Railpack) dan mencetak `[build-frontend] /api rewrite -> ...` di log.
 - `BACKEND_INTERNAL_URL` dibaca **saat build** (rewrite `/api/*` dibekukan ke hasil build). Mengubahnya wajib Deploy
   ulang. Tanpa nilai ini rewrite mengarah ke `localhost:4000` dan semua API gagal.
 - Frontend tidak butuh `DATABASE_URL` atau secret apa pun.

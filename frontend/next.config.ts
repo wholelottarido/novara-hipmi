@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
-const backendUrl = process.env.BACKEND_INTERNAL_URL ?? "http://localhost:4000";
+// `||` (not `??`): an empty value (seen on EasyPanel/Railpack builds) must not produce a self-referencing
+// "/api/:path*" rewrite that 404s every API call.
+const backendUrl = process.env.BACKEND_INTERNAL_URL?.trim() || "http://localhost:4000";
 // Client Review Mode (see src/lib/preview.ts): no backend proxy, never indexed.
 const previewMode = process.env.NEXT_PUBLIC_PREVIEW_MODE === "true";
 
