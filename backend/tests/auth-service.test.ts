@@ -34,6 +34,7 @@ class MemoryAuthRepository implements AuthRepository {
   createSession(input: {
     adminId: string;
     tokenHash: string;
+    role: AdminIdentity["role"];
     expiresAt: Date;
     ipHash?: string;
     userAgent?: string;
@@ -45,9 +46,10 @@ class MemoryAuthRepository implements AuthRepository {
       admin: {
         id: this.admin.id,
         email: this.admin.email,
-        role: this.admin.role,
+        role: input.role,
         isActive: this.admin.isActive
       },
+      accountRole: this.admin.role,
       tokenHash: input.tokenHash,
       expiresAt: input.expiresAt,
       revokedAt: null

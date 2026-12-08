@@ -1,1 +1,1 @@
-Masukkan logo resmi HIPMI/Novara/event yang diberikan penyelenggara. Tidak ada logo resmi di ZIP.
+c:\Users\ridho\Downloads\logo_skitrawyouthdept.webp c:\Users\ridho\Downloads\logo_hipmijaya.webp c:\Users\ridho\Downloads\logo_hipmiptjaya.webp c:\Users\ridho\Downloads\logo_hipmiptunj.webpMasukkan logo resmi HIPMI/Novara/event yang diberikan penyelenggara. Tidak ada logo resmi di ZIP.

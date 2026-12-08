@@ -74,6 +74,7 @@ enum EmailKind {
   PAYMENT_REJECTED
   TICKET_DELIVERY
   TICKET_RESEND
+  GUEST_INVITATION
 }
 
 enum OutboxStatus {
@@ -90,24 +91,24 @@ enum BenefitSubjectType {
 }
 
 model AdminUser {
-  id                String                @id @default(uuid()) @db.Uuid
-  email             String                @unique
-  passwordHash      String
-  role              AdminRole
-  isActive          Boolean               @default(true)
-  createdAt         DateTime              @default(now()) @db.Timestamptz(6)
-  updatedAt         DateTime              @updatedAt @db.Timestamptz(6)
-  sessions          AdminSession[]
-  developerCredential DeveloperCredential?
-  stepUpGrants      StepUpGrant[]
-  paymentSettingsUpdates PaymentSettings[] @relation("PaymentSettingsUpdatedBy")
-  paymentReviews    PaymentAttempt[]       @relation("PaymentAttemptReviewedBy")
-  proofReviews      PaymentProof[]         @relation("PaymentProofReviewedBy")
-  ticketRevocations Ticket[]               @relation("TicketRevokedBy")
-  attendances       Attendance[]
-  guestAttendances  GuestAttendance[]
-  benefitRedemptions BenefitRedemption[]
-  auditLogs         AuditLog[]
+  id                     String               @id @default(uuid()) @db.Uuid
+  email                  String               @unique
+  passwordHash           String
+  role                   AdminRole
+  isActive               Boolean              @default(true)
+  createdAt              DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime             @updatedAt @db.Timestamptz(6)
+  sessions               AdminSession[]
+  developerCredential    DeveloperCredential?
+  stepUpGrants           StepUpGrant[]
+  paymentSettingsUpdates PaymentSettings[]    @relation("PaymentSettingsUpdatedBy")
+  paymentReviews         PaymentAttempt[]     @relation("PaymentAttemptReviewedBy")
+  proofReviews           PaymentProof[]       @relation("PaymentProofReviewedBy")
+  ticketRevocations      Ticket[]             @relation("TicketRevokedBy")
+  attendances            Attendance[]
+  guestAttendances       GuestAttendance[]
+  benefitRedemptions     BenefitRedemption[]
+  auditLogs              AuditLog[]
 
   @@index([role, isActive])
 }
@@ -116,6 +117,9 @@ model AdminSession {
   id        String    @id @default(uuid()) @db.Uuid
   adminId   String    @db.Uuid
   tokenHash String    @unique
+  /// Effective role of this session. A DEVELOPER account signs in as ADMIN with its normal
+  /// password and as DEVELOPER only with its separate developer credential.
+  role      AdminRole
   ipHash    String?
   userAgent String?
   expiresAt DateTime  @db.Timestamptz(6)
@@ -150,57 +154,57 @@ model StepUpGrant {
 }
 
 model Event {
-  id                 String           @id @default(uuid()) @db.Uuid
-  slug               String           @unique
-  title              String
-  status             EventStatus      @default(DRAFT)
-  eventDate          DateTime?        @db.Timestamptz(6)
-  venue              String?
-  registrationOpenAt DateTime?        @db.Timestamptz(6)
-  registrationCloseAt DateTime?       @db.Timestamptz(6)
-  technicalMeetingAt DateTime?        @db.Timestamptz(6)
-  timezone           String           @default("Asia/Jakarta")
-  contactInfo        Json?
-  publishedContent   Json?
-  createdAt          DateTime         @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime         @updatedAt @db.Timestamptz(6)
-  schedules          EventSchedule[]
-  categories         Category[]
-  paymentSettings    PaymentSettings?
-  registrations      Registration[]
-  guests             Guest[]
+  id                  String           @id @default(uuid()) @db.Uuid
+  slug                String           @unique
+  title               String
+  status              EventStatus      @default(DRAFT)
+  eventDate           DateTime?        @db.Timestamptz(6)
+  venue               String?
+  registrationOpenAt  DateTime?        @db.Timestamptz(6)
+  registrationCloseAt DateTime?        @db.Timestamptz(6)
+  technicalMeetingAt  DateTime?        @db.Timestamptz(6)
+  timezone            String           @default("Asia/Jakarta")
+  contactInfo         Json?
+  publishedContent    Json?
+  createdAt           DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime         @updatedAt @db.Timestamptz(6)
+  schedules           EventSchedule[]
+  categories          Category[]
+  paymentSettings     PaymentSettings?
+  registrations       Registration[]
+  guests              Guest[]
 
   @@index([status, eventDate])
 }
 
 model EventSchedule {
-  id          String   @id @default(uuid()) @db.Uuid
-  eventId     String   @db.Uuid
+  id          String    @id @default(uuid()) @db.Uuid
+  eventId     String    @db.Uuid
   title       String
   description String?
   startsAt    DateTime? @db.Timestamptz(6)
   endsAt      DateTime? @db.Timestamptz(6)
-  sortOrder   Int      @default(0)
-  isTentative Boolean  @default(true)
-  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  sortOrder   Int       @default(0)
+  isTentative Boolean   @default(true)
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([eventId, sortOrder])
 }
 
 model Category {
-  id          String          @id @default(uuid()) @db.Uuid
-  eventId     String          @db.Uuid
-  type        CategoryType
-  title       String
-  description String?
-  priceIdr    Int
-  quota       Int
-  teamSize    Int?
-  active      Boolean         @default(false)
-  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
-  event       Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  benefits    CategoryBenefit[]
+  id            String            @id @default(uuid()) @db.Uuid
+  eventId       String            @db.Uuid
+  type          CategoryType
+  title         String
+  description   String?
+  priceIdr      Int
+  quota         Int
+  teamSize      Int?
+  active        Boolean           @default(false)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(6)
+  event         Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  benefits      CategoryBenefit[]
   registrations Registration[]
 
   @@unique([eventId, type])
@@ -208,13 +212,13 @@ model Category {
 }
 
 model CategoryBenefit {
-  id          String   @id @default(uuid()) @db.Uuid
-  categoryId  String   @db.Uuid
-  benefitKey  String
-  label       String
-  quantity    Int      @default(1)
-  active      Boolean  @default(true)
-  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String   @db.Uuid
+  benefitKey String
+  label      String
+  quantity   Int      @default(1)
+  active     Boolean  @default(true)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   @@unique([categoryId, benefitKey])
 }
@@ -233,10 +237,10 @@ model PaymentSettings {
 }
 
 model Registration {
-  id                   String             @id @default(uuid()) @db.Uuid
-  publicRef            String             @unique
-  eventId              String             @db.Uuid
-  categoryId           String             @db.Uuid
+  id                   String              @id @default(uuid()) @db.Uuid
+  publicRef            String              @unique
+  eventId              String              @db.Uuid
+  categoryId           String              @db.Uuid
   modeSnapshot         PaymentMode
   priceSnapshotIdr     Int
   contactName          String
@@ -244,15 +248,15 @@ model Registration {
   delegationType       DelegationType
   institution          String?
   teamName             String?
-  status               RegistrationStatus @default(PENDING)
-  reservationExpiresAt DateTime?          @db.Timestamptz(6)
-  accessTokenHash      String             @unique
-  idempotencyKey       String?            @unique
-  confirmedAt          DateTime?          @db.Timestamptz(6)
-  createdAt            DateTime           @default(now()) @db.Timestamptz(6)
-  updatedAt            DateTime           @updatedAt @db.Timestamptz(6)
-  event                Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  category             Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  status               RegistrationStatus  @default(PENDING)
+  reservationExpiresAt DateTime?           @db.Timestamptz(6)
+  accessTokenHash      String              @unique
+  idempotencyKey       String?             @unique
+  confirmedAt          DateTime?           @db.Timestamptz(6)
+  createdAt            DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime            @updatedAt @db.Timestamptz(6)
+  event                Event               @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  category             Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   teamMembers          TeamMember[]
   paymentAttempts      PaymentAttempt[]
   ticket               Ticket?
@@ -276,23 +280,23 @@ model TeamMember {
 }
 
 model PaymentAttempt {
-  id                    String        @id @default(uuid()) @db.Uuid
-  registrationId        String        @db.Uuid
+  id                    String         @id @default(uuid()) @db.Uuid
+  registrationId        String         @db.Uuid
   provider              PaymentMode
   amountIdr             Int
-  currency              String        @default("IDR")
-  status                PaymentStatus @default(PENDING_PAYMENT)
-  providerOrderId       String?       @unique
-  providerTransactionId String?       @unique
-  expiresAt             DateTime?     @db.Timestamptz(6)
-  confirmedAt           DateTime?     @db.Timestamptz(6)
-  reviewedById          String?       @db.Uuid
+  currency              String         @default("IDR")
+  status                PaymentStatus  @default(PENDING_PAYMENT)
+  providerOrderId       String?        @unique
+  providerTransactionId String?        @unique
+  expiresAt             DateTime?      @db.Timestamptz(6)
+  confirmedAt           DateTime?      @db.Timestamptz(6)
+  reviewedById          String?        @db.Uuid
   reviewReason          String?
-  version               Int           @default(1)
-  createdAt             DateTime      @default(now()) @db.Timestamptz(6)
-  updatedAt             DateTime      @updatedAt @db.Timestamptz(6)
-  registration          Registration  @relation(fields: [registrationId], references: [id], onDelete: Restrict)
-  reviewedBy            AdminUser?    @relation("PaymentAttemptReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  version               Int            @default(1)
+  createdAt             DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime       @updatedAt @db.Timestamptz(6)
+  registration          Registration   @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  reviewedBy            AdminUser?     @relation("PaymentAttemptReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   proofs                PaymentProof[]
 
   @@index([registrationId, status])
@@ -300,22 +304,22 @@ model PaymentAttempt {
 }
 
 model PaymentProof {
-  id                 String            @id @default(uuid()) @db.Uuid
-  paymentAttemptId   String            @db.Uuid
-  version            Int
-  privateStorageKey  String            @unique
-  originalName       String
-  mimeType           String
-  sizeBytes          Int
-  sha256             String
-  status             ProofReviewStatus @default(PENDING)
-  rejectionReason    String?
-  verifiedBankReference String?        @unique
-  reviewedById       String?           @db.Uuid
-  reviewedAt         DateTime?         @db.Timestamptz(6)
-  uploadedAt         DateTime          @default(now()) @db.Timestamptz(6)
-  paymentAttempt     PaymentAttempt    @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
-  reviewedBy         AdminUser?        @relation("PaymentProofReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  id                    String            @id @default(uuid()) @db.Uuid
+  paymentAttemptId      String            @db.Uuid
+  version               Int
+  privateStorageKey     String            @unique
+  originalName          String
+  mimeType              String
+  sizeBytes             Int
+  sha256                String
+  status                ProofReviewStatus @default(PENDING)
+  rejectionReason       String?
+  verifiedBankReference String?           @unique
+  reviewedById          String?           @db.Uuid
+  reviewedAt            DateTime?         @db.Timestamptz(6)
+  uploadedAt            DateTime          @default(now()) @db.Timestamptz(6)
+  paymentAttempt        PaymentAttempt    @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+  reviewedBy            AdminUser?        @relation("PaymentProofReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@unique([paymentAttemptId, version])
   @@index([status, uploadedAt])
@@ -339,27 +343,33 @@ model Ticket {
 }
 
 model Attendance {
-  id          String    @id @default(uuid()) @db.Uuid
-  ticketId    String    @unique @db.Uuid
-  checkedInById String  @db.Uuid
-  checkedInAt DateTime  @default(now()) @db.Timestamptz(6)
-  ticket      Ticket    @relation(fields: [ticketId], references: [id], onDelete: Restrict)
-  checkedInBy AdminUser @relation(fields: [checkedInById], references: [id], onDelete: Restrict)
+  id            String    @id @default(uuid()) @db.Uuid
+  ticketId      String    @unique @db.Uuid
+  checkedInById String    @db.Uuid
+  checkedInAt   DateTime  @default(now()) @db.Timestamptz(6)
+  ticket        Ticket    @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  checkedInBy   AdminUser @relation(fields: [checkedInById], references: [id], onDelete: Restrict)
 
   @@index([checkedInAt])
 }
 
 model Guest {
-  id            String   @id @default(uuid()) @db.Uuid
-  eventId       String   @db.Uuid
-  invitationRef String
-  name          String
-  delegationInfo String?
-  notes         String?
-  createdAt     DateTime @default(now()) @db.Timestamptz(6)
-  event         Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  attendance    GuestAttendance?
-  benefitRedemptions BenefitRedemption[]
+  id                   String              @id @default(uuid()) @db.Uuid
+  eventId              String              @db.Uuid
+  invitationRef        String
+  name                 String
+  delegationInfo       String?
+  notes                String?
+  /// Optional: where the QR invitation is emailed (OWN-1207-11).
+  email                String?
+  /// SHA-256 of the invitation QR token (scanner lookup); the token itself is stored encrypted.
+  inviteTokenHash      String?             @unique
+  encryptedInviteToken Bytes?
+  createdAt            DateTime            @default(now()) @db.Timestamptz(6)
+  event                Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  attendance           GuestAttendance?
+  benefitRedemptions   BenefitRedemption[]
+  emailOutbox          EmailOutbox[]
 
   @@unique([eventId, invitationRef])
   @@index([eventId, name])
@@ -394,20 +404,24 @@ model BenefitRedemption {
 }
 
 model EmailOutbox {
-  id             String       @id @default(uuid()) @db.Uuid
-  registrationId String       @db.Uuid
+  id             String        @id @default(uuid()) @db.Uuid
+  /// Exactly one of registrationId / guestId is set (participant or guest email).
+  registrationId String?       @db.Uuid
+  guestId        String?       @db.Uuid
   kind           EmailKind
-  idempotencyKey String       @unique
-  status         OutboxStatus @default(QUEUED)
-  attempts       Int          @default(0)
-  nextAttemptAt  DateTime     @default(now()) @db.Timestamptz(6)
-  sentAt         DateTime?    @db.Timestamptz(6)
+  idempotencyKey String        @unique
+  status         OutboxStatus  @default(QUEUED)
+  attempts       Int           @default(0)
+  nextAttemptAt  DateTime      @default(now()) @db.Timestamptz(6)
+  sentAt         DateTime?     @db.Timestamptz(6)
   lastError      String?
-  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime     @updatedAt @db.Timestamptz(6)
-  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(6)
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  guest          Guest?        @relation(fields: [guestId], references: [id], onDelete: Cascade)
 
   @@index([status, nextAttemptAt])
+  @@index([guestId])
 }
 
 model WebhookEvent {

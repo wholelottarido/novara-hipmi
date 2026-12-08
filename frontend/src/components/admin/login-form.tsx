@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Alert } from "@/components/ui/feedback";
 import { PasswordField, TextField } from "@/components/ui/field";
 import { loginAdmin, loginErrorMessage } from "@/lib/admin-auth";
 
@@ -48,11 +47,6 @@ export function AdminLoginForm() {
 
   return (
     <form className="form-stack" onSubmit={(event) => void onSubmit(event)} noValidate aria-describedby={formError ? "login-error" : undefined}>
-      {formError ? (
-        <div id="login-error">
-          <Alert tone="danger" title="Login gagal">{formError}</Alert>
-        </div>
-      ) : null}
       <TextField
         label="Email"
         type="email"
@@ -62,15 +56,22 @@ export function AdminLoginForm() {
         spellCheck={false}
         required
         error={errors.email?.message}
-        {...register("email")}
+        invalid={Boolean(formError)}
+        {...register("email", { onChange: () => setFormError(null) })}
       />
       <PasswordField
         label="Password"
         autoComplete="current-password"
         required
         error={errors.password?.message}
-        {...register("password")}
+        invalid={Boolean(formError)}
+        {...register("password", { onChange: () => setFormError(null) })}
       />
+      {formError ? (
+        <p id="login-error" className="form-error" role="alert">
+          {formError}
+        </p>
+      ) : null}
       <Button type="submit" variant="accent" loading={isSubmitting} loadingText="Memeriksa…" icon={<ArrowRight aria-hidden="true" />} className="button-block">
         Masuk
       </Button>

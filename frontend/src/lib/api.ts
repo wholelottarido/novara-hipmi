@@ -10,6 +10,8 @@ export type ApiResult<T> =
       message: string;
       fieldErrors?: Record<string, string[]>;
       retryAfterSeconds?: number;
+      /** Some conflicts carry context next to the error (e.g. who checked in first). */
+      details?: unknown;
     };
 
 const NETWORK_ERROR = {
@@ -25,7 +27,15 @@ const NETWORK_ERROR = {
  */
 export async function apiRequest<T>(
   path: string,
-  init: { method?: string; body?: unknown; csrfToken?: string; signal?: AbortSignal } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    /** Raw file upload: sent as-is with its own Content-Type (no JSON encoding). */
+    rawBody?: Blob;
+    csrfToken?: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  } = {},
   options: { preview?: boolean } = {}
 ): Promise<ApiResult<T>> {
   // Client Review Mode: never contact the backend (no data, credentials or payments leave the browser).
@@ -42,9 +52,12 @@ export async function apiRequest<T>(
       headers: {
         Accept: "application/json",
         ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(init.csrfToken ? { "x-csrf-token": init.csrfToken } : {})
+        ...(init.rawBody ? { "Content-Type": init.rawBody.type || "application/octet-stream" } : {}),
+        ...(init.csrfToken ? { "x-csrf-token": init.csrfToken } : {}),
+        ...init.headers
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      ...(init.rawBody ? { body: init.rawBody } : {}),
       ...(init.signal ? { signal: init.signal } : {})
     });
   } catch {
@@ -69,6 +82,7 @@ export async function apiRequest<T>(
   const base = {
     ok: false as const,
     status: response.status,
+    ...(payload && typeof payload === "object" && "data" in payload ? { details: payload.data } : {}),
     ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {})
   };
 

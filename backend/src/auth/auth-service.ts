@@ -17,13 +17,18 @@ export interface AdminIdentity {
   id: string;
   email: string;
   passwordHash: string;
+  /** Separate developer credential (DeveloperCredential). Only DEVELOPER accounts have one. */
+  developerPasswordHash?: string | null;
   role: AdminRole;
   isActive: boolean;
 }
 
 export interface StoredAdminSession {
   id: string;
-  admin: Omit<AdminIdentity, "passwordHash">;
+  /** `role` here is the session's effective role, used for every authorization decision. */
+  admin: { id: string; email: string; role: AdminRole; isActive: boolean };
+  /** Role of the account itself (a DEVELOPER account may hold an ADMIN session). */
+  accountRole: AdminRole;
   tokenHash: string;
   expiresAt: Date;
   revokedAt: Date | null;
@@ -34,6 +39,7 @@ export interface AuthRepository {
   createSession(input: {
     adminId: string;
     tokenHash: string;
+    role: AdminRole;
     expiresAt: Date;
     ipHash?: string;
     userAgent?: string;
@@ -69,10 +75,15 @@ export class AuthService {
   async login(input: { email: string; password: string; ipHash?: string; userAgent?: string }) {
     const email = input.email.trim().toLowerCase();
     const admin = await this.repository.findAdminByEmail(email);
-    const candidateHash = admin?.passwordHash ?? (await dummyPasswordHash);
-    const passwordMatches = await verifyPassword(input.password, candidateHash);
+    const dummy = await dummyPasswordHash;
+    // Always verify both hashes so response time does not reveal whether a developer credential exists.
+    const [primaryMatches, developerMatches] = await Promise.all([
+      verifyPassword(input.password, admin?.passwordHash ?? dummy),
+      verifyPassword(input.password, admin?.developerPasswordHash ?? dummy)
+    ]);
+    const developerSession = Boolean(admin?.developerPasswordHash) && admin?.role === "DEVELOPER" && developerMatches;
 
-    if (!admin || !admin.isActive || !passwordMatches) {
+    if (!admin || !admin.isActive || !(primaryMatches || developerSession)) {
       throw new AppError({
         status: 401,
         code: "INVALID_CREDENTIALS",
@@ -82,9 +93,13 @@ export class AuthService {
 
     const token = createSessionToken();
     const expiresAt = new Date(this.now().getTime() + this.sessionTtlMs);
+    // Least privilege: a DEVELOPER account using its normal password gets an ADMIN session;
+    // only the separate developer credential yields a DEVELOPER session.
+    const sessionRole: AdminRole = developerSession ? "DEVELOPER" : admin.role === "DEVELOPER" ? "ADMIN" : admin.role;
     const session = await this.repository.createSession({
       adminId: admin.id,
       tokenHash: hashSessionToken(token),
+      role: sessionRole,
       expiresAt,
       ...(input.ipHash ? { ipHash: input.ipHash } : {}),
       ...(input.userAgent ? { userAgent: input.userAgent } : {})
@@ -94,7 +109,8 @@ export class AuthService {
       token,
       csrfToken: createCsrfToken(session.id, this.sessionSecret),
       expiresAt,
-      admin: { id: admin.id, email: admin.email, role: admin.role }
+      admin: { id: admin.id, email: admin.email, role: sessionRole },
+      accountRole: admin.role
     };
   }
 

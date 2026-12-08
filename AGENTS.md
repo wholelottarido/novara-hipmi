@@ -30,6 +30,16 @@ Act as a fullstack engineer and UI/motion engineer building the HIPMI PT UNJ pad
 
 - Client Review Mode: `NEXT_PUBLIC_PREVIEW_MODE=true` (build-time) serves public pages without backend, disables admin and every API request, shows a Preview badge and noindex/nofollow. Normal mode must keep working when it is unset.
 
+### Database tunnel — local Windows development
+
+Status: AKTIF sejak 2026-12-06 (setup owner DB_TUNNEL_SETUP.md §1–3 selesai; helper terverifikasi `started` → `existing` + Prisma). Agent menjalankan helper lewat tool PowerShell. Dari Git Bash, execution policy `RemoteSigned` sistem memblokir script ini: jangan memakai `-ExecutionPolicy Bypass` atau mengubah policy; laporkan ke owner. Bila ssh-agent belum memuat key (setelah reboot), helper gagal dengan `SSH exited (255)`: minta owner menjalankan `Start-Service ssh-agent` + `ssh-add` key `novara_db_tunnel`; jangan membuka tunnel dengan akun lain.
+
+1. Sebelum setiap tugas yang bergantung pada database, baca AGENT_ACCESS.md dan DB_TUNNEL_SETUP.md lalu jalankan dari root repo: `powershell -NoProfile -File .\scripts\ensure-db-tunnel.ps1`. Owner mengizinkan helper ini dijalankan tanpa persetujuan berulang.
+2. Hasil yang diharapkan `TUNNEL_LISTENING ... (started|existing)`. Port terbuka bukan bukti koneksi DB: verifikasi target `127.0.0.1:15432 / novara_hipmi_dev` lewat `npx --no-install prisma migrate status` (dari `backend/`) atau query read-only (`SELECT current_database(), current_user`).
+3. Bila koneksi terputus saat bekerja, jalankan helper sekali lagi dan uji ulang konektivitas. Jangan mengulang mutasi/transaksi yang hasilnya belum diketahui; periksa dulu state DB secara read-only.
+4. Bila helper gagal (auth, host key, IP gateway berubah, port dipakai listener lain) atau DB tetap tidak terjangkau: berhenti dan laporkan. Jangan mematikan proses lain.
+5. Jangan mengubah SSH config, host key, firewall, Docker, ACL production, credential, execution policy, atau izin agent secara otomatis. Jangan memakai root, jangan mengakses production, jangan menampilkan secret. Hak migration/data tetap mengikuti AGENT_ACCESS.md beserta keputusan owner yang tercatat.
+
 ## 4. Product invariants
 
 - Two event categories: tournament (per team, team name, member names, representative email, delegation) and fun match (per person, name, email, delegation). HIPMI PT and external delegates supported.

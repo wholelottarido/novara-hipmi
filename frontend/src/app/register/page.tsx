@@ -24,7 +24,7 @@ export default function RegistrationIndexPage() {
   return (
     <main id="main-content" className="registration-page">
       <div className="shell registration-nav">
-        <Wordmark />
+        <Wordmark surface="dark" />
         <Link className="text-link" href="/">Kembali ke beranda</Link>
       </div>
       <Reveal className="shell registration-intro">

@@ -13,6 +13,16 @@ function zodFieldErrors(error: ZodError): FieldErrors {
   return errors;
 }
 
+// Prisma connectivity errors: database unreachable, connection timeout, server closed the connection.
+const DATABASE_UNAVAILABLE_CODES = new Set(["P1001", "P1002", "P1017"]);
+
+function isDatabaseUnavailable(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const code = "code" in error ? (error as { code?: unknown }).code : undefined;
+  const name = "name" in error ? String((error as { name?: unknown }).name) : "";
+  return (typeof code === "string" && DATABASE_UNAVAILABLE_CODES.has(code)) || name === "PrismaClientInitializationError";
+}
+
 function isEntityTooLarge(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -77,6 +87,19 @@ export const errorHandler: ErrorRequestHandler = (error, request, response, _nex
       error: {
         code: "PAYLOAD_TOO_LARGE",
         message: "Ukuran data melebihi batas yang diizinkan.",
+        requestId: request.id
+      }
+    });
+    return;
+  }
+
+  if (isDatabaseUnavailable(error)) {
+    request.log.error({ err: error }, "database unavailable");
+    response.setHeader("Retry-After", "30");
+    response.status(503).json({
+      error: {
+        code: "DATABASE_UNAVAILABLE",
+        message: "Layanan sedang tidak dapat terhubung ke database. Coba beberapa saat lagi.",
         requestId: request.id
       }
     });

@@ -13,11 +13,27 @@ import { MemoryAuthRepository } from "./support/memory-auth.js";
 const SECRET = "test-only-secret-that-is-longer-than-32-characters";
 const ORIGIN = "http://localhost:3001";
 const PASSWORD = "correct horse battery staple";
+const DEV_PASSWORD = "separate developer secret";
 let passwordHash = "";
+let devPasswordHash = "";
 
 beforeAll(async () => {
   passwordHash = await hashPassword(PASSWORD);
+  devPasswordHash = await hashPassword(DEV_PASSWORD);
 });
+
+const PAYMENT_VIEW = {
+  event: { slug: "hipmi-padel-demo", title: "Demo", status: "DRAFT" },
+  activeMode: "MANUAL" as const,
+  midtransReady: false,
+  version: 1,
+  updatedAt: "2026-12-06T00:00:00.000Z",
+  updatedBy: null,
+  pendingByProvider: { MANUAL: 0, MIDTRANS: 0 },
+  changeAvailable: false as const,
+  manualBank: null,
+  manualQris: null
+};
 
 interface Body {
   data?: { csrfToken: string; admin: { role: string; email: string }; expiresAt: string };
@@ -27,7 +43,7 @@ interface Body {
 function setup(options: { now?: () => Date } = {}) {
   const repository = new MemoryAuthRepository();
   repository.addAdmin("admin@example.test", passwordHash, "ADMIN");
-  repository.addAdmin("dev@example.test", passwordHash, "DEVELOPER");
+  repository.addAdmin("dev@example.test", passwordHash, "DEVELOPER", true, devPasswordHash);
   const audit = new MemoryAuditRecorder();
   const authService = new AuthService({
     repository,
@@ -35,7 +51,8 @@ function setup(options: { now?: () => Date } = {}) {
     ...(options.now ? { now: options.now } : {})
   });
   const app = createApp(readConfig({ NODE_ENV: "test", FRONTEND_ORIGIN: ORIGIN }), {
-    auth: { authService, audit, sessionSecret: SECRET }
+    auth: { authService, audit, sessionSecret: SECRET },
+    paymentSettings: { read: () => Promise.resolve(PAYMENT_VIEW) }
   });
   return { app, audit, repository, authService };
 }
@@ -165,7 +182,8 @@ describe("admin auth HTTP", () => {
   });
 
   it("treats an expired session cookie as anonymous and clears it", async () => {
-    let now = new Date("2026-12-06T05:00:00.000Z");
+    // Start from the real clock: supertest's cookie jar drops cookies whose Expires is in the real past.
+    let now = new Date();
     const { app } = setup({ now: () => now });
     const agent = request.agent(app);
     await agent.post("/api/v1/admin/auth/login").send({ email: "admin@example.test", password: PASSWORD });
@@ -210,8 +228,65 @@ describe("requireAdmin RBAC", () => {
     expect((denied.body as Body).error?.code).toBe("FORBIDDEN");
     expect(audit.entries.some((entry) => entry.eventType === "AUTHZ_DENIED")).toBe(true);
 
+    // A DEVELOPER account using its normal password only gets an ADMIN session (least privilege).
+    const developerNormal = request.agent(app);
+    await developerNormal.post("/auth/login").send({ email: "dev@example.test", password: PASSWORD });
+    expect((await developerNormal.get("/developer-only")).status).toBe(403);
+
     const developer = request.agent(app);
-    await developer.post("/auth/login").send({ email: "dev@example.test", password: PASSWORD });
+    await developer.post("/auth/login").send({ email: "dev@example.test", password: DEV_PASSWORD });
     expect((await developer.get("/developer-only")).status).toBe(200);
+  });
+});
+
+describe("one account, two passwords", () => {
+  it("normal password opens an ADMIN session, developer credential opens a DEVELOPER session", async () => {
+    const { app, audit } = setup();
+    const normal = await request(app).post("/api/v1/admin/auth/login").send({ email: "dev@example.test", password: PASSWORD });
+    expect(normal.status).toBe(200);
+    expect((normal.body as Body).data?.admin.role).toBe("ADMIN");
+
+    const dev = await request(app).post("/api/v1/admin/auth/login").send({ email: "dev@example.test", password: DEV_PASSWORD });
+    expect(dev.status).toBe(200);
+    expect((dev.body as Body).data?.admin.role).toBe("DEVELOPER");
+
+    const success = audit.entries.filter((entry) => entry.eventType === "ADMIN_LOGIN_SUCCEEDED").map((entry) => entry.newValues);
+    expect(success).toEqual([
+      { sessionRole: "ADMIN", accountRole: "DEVELOPER" },
+      { sessionRole: "DEVELOPER", accountRole: "DEVELOPER" }
+    ]);
+  });
+
+  it("the developer password never works for an account without the DEVELOPER role", async () => {
+    const { app } = setup();
+    const response = await request(app).post("/api/v1/admin/auth/login").send({ email: "admin@example.test", password: DEV_PASSWORD });
+    expect(response.status).toBe(401);
+  });
+
+  it("session endpoint reports the session role, not the account role", async () => {
+    const { app } = setup();
+    const agent = request.agent(app);
+    await agent.post("/api/v1/admin/auth/login").send({ email: "dev@example.test", password: PASSWORD });
+    expect(((await agent.get("/api/v1/admin/auth/session")).body as Body).data?.admin.role).toBe("ADMIN");
+  });
+});
+
+describe("GET /api/v1/admin/settings/payment", () => {
+  it("is developer-only: anonymous 401, ADMIN session 403 (audited), DEVELOPER session 200", async () => {
+    const { app, audit } = setup();
+    expect((await request(app).get("/api/v1/admin/settings/payment")).status).toBe(401);
+
+    const admin = request.agent(app);
+    await admin.post("/api/v1/admin/auth/login").send({ email: "dev@example.test", password: PASSWORD });
+    const denied = await admin.get("/api/v1/admin/settings/payment");
+    expect(denied.status).toBe(403);
+    expect(audit.entries.at(-1)).toMatchObject({ eventType: "AUTHZ_DENIED", entityId: "GET /api/v1/admin/settings/payment/" });
+
+    const developer = request.agent(app);
+    await developer.post("/api/v1/admin/auth/login").send({ email: "dev@example.test", password: DEV_PASSWORD });
+    const allowed = await developer.get("/api/v1/admin/settings/payment");
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers["cache-control"]).toBe("no-store");
+    expect((allowed.body as { data: unknown }).data).toEqual(PAYMENT_VIEW);
   });
 });

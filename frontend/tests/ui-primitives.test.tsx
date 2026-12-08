@@ -64,7 +64,7 @@ describe("feedback", () => {
 
 describe("login error mapping", () => {
   it("keeps credential errors generic and converts retry time to minutes", () => {
-    expect(loginErrorMessage({ ok: false, status: 401, code: "INVALID_CREDENTIALS", message: "x" })).toBe("Email atau password tidak valid.");
+    expect(loginErrorMessage({ ok: false, status: 401, code: "INVALID_CREDENTIALS", message: "x" })).toBe("Email atau password salah. Periksa lagi lalu coba ulang.");
     expect(loginErrorMessage({ ok: false, status: 429, code: "RATE_LIMITED", message: "x", retryAfterSeconds: 610 })).toContain("11 menit");
     expect(loginErrorMessage({ ok: false, status: 404, code: "NOT_FOUND", message: "x" })).toContain("belum aktif");
   });

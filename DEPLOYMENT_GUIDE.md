@@ -3,6 +3,20 @@
 > Dokumen ini hanya panduan. Tidak ada agen yang boleh men-deploy, mengubah EasyPanel/VPS, DNS, firewall,
 > atau mengakses database production tanpa izin terpisah dari owner. Secret asli tidak boleh ditulis di sini.
 
+## Status aktual (dilaporkan owner, 2026-12-06)
+
+| Item | Status |
+|---|---|
+| Frontend preview | **Terdeploy** via EasyPanel Railpack: https://hipmi-padel-frontend-preview.gxn8si.easypanel.host/ — HTTP/2 200, replica 1/1, HTTPS aktif, header noindex terverifikasi |
+| VPS | RAM fisik 1,9 GiB + swap 2 GiB |
+| PostgreSQL | 18.7 di EasyPanel; production `novara_hipmi` (tidak dipakai); development `novara_hipmi_dev` (user `novara_dev`) |
+| Akses DB dari laptop | SSH tunnel `127.0.0.1:15432`; DBeaver & Prisma terhubung; 2 migration ter-apply (22 tabel) |
+| Backend production | Belum dideploy (butuh izin terpisah) |
+
+Instrumentasi `scripts/native-preflight.mjs` dan `scripts/native-debug.cjs` tetap aktif di build untuk diagnosis bila error
+native muncul lagi. Penyebab pasti kegagalan worker Turbopack pada deploy ke-3 tidak sempat dikonfirmasi karena deploy berikutnya
+berhasil; tambahan swap 2 GiB di VPS kemungkinan berperan (belum terbukti).
+
 ## Keputusan deployment (owner, 2026-12-06)
 
 - Build memakai **builder bawaan EasyPanel: Railpack**, langsung dari repository GitHub (root monorepo).
@@ -264,3 +278,11 @@ Detail di `TESTING_REPORT.md`.
 - Domain/HTTPS, email pengirim, kesiapan merchant Midtrans dan callback URL.
 - Firewall, swap/kapasitas, jadwal backup dan bukti restore.
 - Fallback check-in mobile saat jaringan putus.
+
+## Catatan backend untuk launch (dicatat 2026-12-07, belum dideploy)
+
+Belum ada service backend di EasyPanel. Saat backend dibuat nanti (F12-T01), selain `DATABASE_URL` dan `SESSION_SECRET` wajib:
+
+- `TICKET_ENCRYPTION_KEY` — 32 byte acak dalam base64 (mis. `openssl rand -base64 32`). Mengenkripsi token QR tiket yang tersimpan. **Production menolak start tanpa kunci valid.** Mengganti kunci membuat tiket yang sudah terbit tidak bisa ditampilkan ulang, jadi simpan dan backup di password manager panitia.
+- `PRIVATE_UPLOAD_DIR` — arahkan ke **volume persisten** (bukti pembayaran & gambar QRIS). Backup database tidak menyertakan file ini; backup volume terpisah.
+- `REGISTRATION_HOLD_HOURS` (default 24) dan `PARTICIPANT_SESSION_DAYS` (default 30) — kebijakan sementara, konfirmasi dengan panitia.

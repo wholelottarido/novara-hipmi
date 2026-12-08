@@ -1,8 +1,13 @@
-import { ArrowUpRight, BadgeCheck, ClipboardList, QrCode, ScanLine } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, CalendarDays, ClipboardList, Clock3, MapPin, QrCode, ScanLine, Users } from "lucide-react";
 import Image, { getImageProps } from "next/image";
 import Link from "next/link";
+import { EventCountdown } from "@/components/landing/event-countdown";
 import { SiteFooter } from "@/components/landing/site-footer";
 import { SiteHeader } from "@/components/landing/site-header";
+import { TENTATIVE_NOTE, formatEventDay, formatEventHours, formatEventStamp, formatMeeting, scheduleOf } from "@/lib/event-schedule";
+import { EVENT_NAME } from "@/lib/brand";
+import { formatRupiah } from "@/lib/format";
+import { CATEGORY_SLUG, REGISTRATION_LABEL, loadPublicEvent } from "@/lib/public-event";
 import {
   HeroSequence,
   HeroSequenceItem,
@@ -11,12 +16,14 @@ import {
   SplitLines
 } from "@/components/motion/motion-primitives";
 
-// Semua nilai acara bersifat tentatif sampai panitia menerbitkan konfigurasi resmi.
-// Harga, kuota, tanggal, venue dan benefit nantinya diambil dari API event yang dipublikasikan.
+// Tampilan statis per kategori (foto, nada warna, data formulir). Judul, deskripsi, harga, kuota,
+// benefit dan status pendaftaran datang dari API event yang dipublikasikan (diatur admin di
+// /admin/settings/event). Selama acara belum dipublikasikan, nilainya tetap TBA.
 const categories = [
   {
     number: "01",
-    slug: "tournament",
+    type: "TOURNAMENT",
+    slug: CATEGORY_SLUG.TOURNAMENT,
     tone: "light",
     eyebrow: "Kompetitif · per tim",
     title: "Mini Tournament",
@@ -28,7 +35,8 @@ const categories = [
   },
   {
     number: "02",
-    slug: "fun-match",
+    type: "FUN_MATCH",
+    slug: CATEGORY_SLUG.FUN_MATCH,
     tone: "dark",
     eyebrow: "Sosial · per individu",
     title: "Fun Match",
@@ -61,7 +69,7 @@ const faqs = [
   },
   {
     q: "Apakah perlu membuat akun?",
-    a: "Tidak. Setelah mendaftar kamu menerima tautan privat untuk melihat status pembayaran dan tiket. Jangan bagikan tautan tersebut."
+    a: "Tidak. Setelah mendaftar kamu mendapat nomor pendaftaran. Buka menu Tiket Saya, lalu masukkan nomor itu dan email pendaftar untuk melihat status pembayaran dan tiket QR."
   },
   {
     q: "Bagaimana pembayaran diverifikasi?",
@@ -69,7 +77,7 @@ const faqs = [
   },
   {
     q: "Kapan QR tiket dikirim?",
-    a: "Setelah pembayaran terverifikasi. Panitia menargetkan seluruh tiket terkirim paling lambat H-3 sebelum technical meeting. Jadwal technical meeting: TBA."
+    a: "Setelah pembayaran terverifikasi. Panitia menargetkan seluruh tiket terkirim paling lambat H-3 sebelum technical meeting. Jadwal technical meeting: {meeting}."
   },
   {
     q: "Satu tiket untuk siapa?",
@@ -104,7 +112,22 @@ function HeroPicture() {
   );
 }
 
-export default function HomePage() {
+/** "Sabtu," / "12 Desember" / "2026" — three balanced display lines. */
+function dateHeadingLines(iso: string): string[] {
+  const [weekday = "", rest = ""] = formatEventDay(iso).split(", ");
+  const parts = rest.split(" ");
+  return [`${weekday},`, parts.slice(0, -1).join(" "), parts.at(-1) ?? ""];
+}
+
+export default async function HomePage() {
+  const publicEvent = await loadPublicEvent();
+  const schedule = scheduleOf(publicEvent);
+  const tentative = Boolean(schedule.startsAt) && !schedule.confirmed;
+  const venue = schedule.venue ?? "TBA";
+  const meeting = formatMeeting(schedule);
+  const registrationOpen = publicEvent.published && publicEvent.categories.some((category) => category.state === "open");
+  const liveCategory = (type: "TOURNAMENT" | "FUN_MATCH") =>
+    publicEvent.published ? publicEvent.categories.find((category) => category.type === type) : undefined;
   return (
     <>
       <SiteHeader />
@@ -118,10 +141,19 @@ export default function HomePage() {
             <HeroSequence>
               <HeroSequenceItem index={0}><p className="eyebrow eyebrow-on-blue">HIPMI PT UNJ presents</p></HeroSequenceItem>
               <HeroSequenceItem index={1}>
-                <h1 id="hero-title" className="hero-title">
-                  <span>Play.</span>
-                  <span>Connect.</span>
-                  <span className="hero-title-accent">Compete.</span>
+                <h1 id="hero-title" className="hero-title hero-title-name" aria-label={EVENT_NAME}>
+                  <span aria-hidden="true">Break</span>
+                  <span aria-hidden="true">the</span>
+                  <span aria-hidden="true" className="hero-title-accent hero-title-court">
+                    Court
+                    <span className="hero-tag">
+                      <svg className="hero-tag-stroke" viewBox="0 0 220 60" preserveAspectRatio="none" focusable="false">
+                        <path d="M6 40 C 40 22, 90 50, 130 30 S 200 18, 214 26" />
+                        <path d="M18 50 C 70 40, 120 56, 204 40" />
+                      </svg>
+                      <span className="hero-tag-text">Vol. 1</span>
+                    </span>
+                  </span>
                 </h1>
               </HeroSequenceItem>
               <HeroSequenceItem index={2}>
@@ -139,26 +171,64 @@ export default function HomePage() {
                 </div>
               </HeroSequenceItem>
               <HeroSequenceItem index={4}>
-                <p className="draft-note">Jadwal &amp; venue: TBA · Registrasi: coming soon</p>
+                <p className="draft-note">
+                  {schedule.startsAt ? `${formatEventDay(schedule.startsAt)} · ${formatEventHours(schedule)}` : "Date: TBA"} · Venue: {venue} ·
+                  Registrasi: {registrationOpen ? "dibuka" : "coming soon"}
+                </p>
               </HeroSequenceItem>
             </HeroSequence>
             <p className="hero-photo-tag" aria-hidden="true">
               <span>01 / 26</span>
-              <span>Mini tournament · Fun match</span>
+              <span>Play · Connect · Compete</span>
             </p>
           </div>
         </section>
 
         <section className="event-band" aria-label="Ringkasan acara">
           <Reveal as="ul" variant="stagger" className="shell band-row">
-            <li>Date: TBA</li>
+            <li>Date: {schedule.startsAt ? formatEventStamp(schedule.startsAt) : "TBA"}</li>
             <li aria-hidden="true">✳</li>
             <li>Mini Tournament</li>
             <li aria-hidden="true">✳</li>
             <li>Fun Match</li>
             <li aria-hidden="true">✳</li>
-            <li>Venue: TBA</li>
+            <li>Venue: {venue}</li>
           </Reveal>
+        </section>
+
+        <section className="section section-date" id="date" aria-labelledby="date-title">
+          <div className="shell date-layout">
+            <Reveal variant="lines" className="date-heading">
+              <p className="eyebrow eyebrow-on-blue" data-reveal-fade>Save the date</p>
+              <h2 id="date-title">
+                <SplitLines lines={schedule.startsAt ? dateHeadingLines(schedule.startsAt) : ["Date:", "TBA."]} />
+              </h2>
+              {tentative ? <p className="date-badge">Jadwal dapat berubah</p> : null}
+            </Reveal>
+            <Reveal className="date-panel" delay={0.1}>
+              <dl className="date-facts">
+                <div>
+                  <dt><CalendarDays aria-hidden="true" /> Tanggal</dt>
+                  <dd>{schedule.startsAt ? formatEventDay(schedule.startsAt) : "TBA"}</dd>
+                </div>
+                <div>
+                  <dt><Clock3 aria-hidden="true" /> Waktu</dt>
+                  <dd>{formatEventHours(schedule)}</dd>
+                </div>
+                <div>
+                  <dt><MapPin aria-hidden="true" /> Venue</dt>
+                  <dd>{schedule.venue ?? "TBA · diumumkan segera"}</dd>
+                </div>
+                <div>
+                  <dt><Users aria-hidden="true" /> Technical meeting</dt>
+                  <dd>{meeting}</dd>
+                </div>
+              </dl>
+              <p className="date-countdown-label">Menuju hari H</p>
+              <EventCountdown schedule={schedule} />
+              <p className="date-note">{tentative || !schedule.startsAt ? TENTATIVE_NOTE : "Jadwal final. Sampai jumpa di lapangan."}</p>
+            </Reveal>
+          </div>
         </section>
 
         <section className="section section-about" id="about" aria-labelledby="about-title">
@@ -173,8 +243,8 @@ export default function HomePage() {
                 baru. <span className="nowrap">Networking-nya</span> di lapangan, bukan di ruang rapat.
               </p>
               <p>
-                Mau tanding serius bareng tim atau main santai sendiri? <span className="nowrap">Dua-duanya</span> bisa. Jadwal dan
-                venue masih TBA, jadi pantau terus halaman ini.
+                Mau tanding serius bareng tim atau main santai sendiri? <span className="nowrap">Dua-duanya</span> bisa. Detail jadwal
+                dan venue resmi diumumkan di halaman ini, jadi pantau terus.
               </p>
             </Reveal>
           </div>
@@ -195,36 +265,75 @@ export default function HomePage() {
               </div>
             </Reveal>
             <div className="category-grid">
-              {categories.map((category, index) => (
-                <Reveal as="article" className={`category-card category-card-${category.tone}`} key={category.slug} delay={index * 0.1}>
-                  <span className="category-number" aria-hidden="true">{category.number}</span>
-                  <div className="category-media">
-                    <Image src={category.image} alt="" width={2000} height={1333} sizes="(max-width: 40rem) 100vw, 50vw" />
-                  </div>
-                  <div className="category-copy">
-                    <p className="eyebrow">{category.eyebrow}</p>
-                    <h3>{category.title}</h3>
-                    <p>{category.description}</p>
-                    <dl className="category-facts">
-                      <div>
-                        <dt>Biaya</dt>
-                        <dd>TBA <span>{category.unit}</span></dd>
+              {categories.map((category, index) => {
+                const live = liveCategory(category.type);
+                const state = live?.state ?? "upcoming";
+                const title = live?.title ?? category.title;
+                const fields = category.type === "TOURNAMENT" && live?.teamSize
+                  ? category.fields.map((field) => (field === "Nama anggota tim" ? `Nama ${live.teamSize} anggota tim` : field))
+                  : category.fields;
+                return (
+                  <Reveal as="article" className={`category-card category-card-${category.tone}`} key={category.slug} delay={index * 0.1}>
+                    <span className="category-number" aria-hidden="true">{category.number}</span>
+                    <div className="category-media">
+                      <Image src={category.image} alt="" width={2000} height={1333} sizes="(max-width: 40rem) 100vw, 50vw" />
+                    </div>
+                    <div className="category-copy">
+                      <div className="category-topline">
+                        <p className="eyebrow">{category.eyebrow}</p>
+                        <span className={`category-state category-state-${state}`}>{REGISTRATION_LABEL[state]}</span>
                       </div>
-                      <div>
-                        <dt>Kuota</dt>
-                        <dd>TBA <span>{category.quotaUnit}</span></dd>
-                      </div>
-                    </dl>
-                    <p className="category-fields-label">Data yang diperlukan</p>
-                    <ul className="category-fields">
-                      {category.fields.map((field) => <li key={field}>{field}</li>)}
-                    </ul>
-                    <Link className="button button-arrow category-cta" href={`/register/${category.slug}`}>
-                      Pilih {category.title} <ArrowUpRight aria-hidden="true" />
-                    </Link>
-                  </div>
-                </Reveal>
-              ))}
+                      <h3>{title}</h3>
+                      <p>{live?.description || category.description}</p>
+                      <dl className="category-facts">
+                        <div>
+                          <dt>Biaya</dt>
+                          <dd>{live && live.priceIdr > 0 ? formatRupiah(live.priceIdr) : "TBA"} <span>{category.unit}</span></dd>
+                        </div>
+                        <div>
+                          <dt>Kuota</dt>
+                          <dd>
+                            {live && live.quota > 0 ? `${live.quota} ${category.quotaUnit}` : <>TBA <span>{category.quotaUnit}</span></>}
+                            {live && live.quota > 0 ? <span>{live.remaining > 0 ? `Sisa ${live.remaining} slot` : "Slot habis"}</span> : null}
+                          </dd>
+                        </div>
+                      </dl>
+                      {live?.prize ? (
+                        <p className="category-prize">
+                          <span>Prizepool</span>
+                          <strong>{live.prize}</strong>
+                        </p>
+                      ) : null}
+                      {live && live.benefits.length > 0 ? (
+                        <>
+                          <p className="category-fields-label">Benefit</p>
+                          <ul className="category-benefits">
+                            {live.benefits.map((benefit) => (
+                              <li key={benefit.label}>
+                                {benefit.label}
+                                {benefit.quantity > 1 ? ` ×${benefit.quantity}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
+                      <p className="category-fields-label">Data yang diperlukan</p>
+                      <ul className="category-fields">
+                        {fields.map((field) => <li key={field}>{field}</li>)}
+                      </ul>
+                      {state === "full" || state === "closed" ? (
+                        <span className="button category-cta is-unavailable" aria-disabled="true">
+                          {state === "full" ? "Slot penuh" : "Pendaftaran ditutup"}
+                        </span>
+                      ) : (
+                        <Link className="button button-arrow category-cta" href={`/register/${category.slug}`}>
+                          {state === "open" ? `Daftar ${title}` : `Pilih ${title}`} <ArrowUpRight aria-hidden="true" />
+                        </Link>
+                      )}
+                    </div>
+                  </Reveal>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -255,7 +364,7 @@ export default function HomePage() {
               <h2 id="faq-title"><SplitLines lines={["Good", "to know."]} /></h2>
             </Reveal>
             <Reveal variant="stagger" className="question-list" delay={0.1}>
-              {faqs.map((faq) => (
+              {faqs.map((item) => ({ ...item, a: item.a.replace("{meeting}", meeting) })).map((faq) => (
                 <details key={faq.q}>
                   <summary>{faq.q}</summary>
                   <p>{faq.a}</p>

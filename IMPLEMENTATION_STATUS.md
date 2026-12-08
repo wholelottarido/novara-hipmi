@@ -4,7 +4,7 @@
 
 - **Updated:** 2026-12-06, Asia/Jakarta
 - **Current phase:** Fase 2–3, database foundation and backend platform
-- **Current task:** F12-T00 frontend-preview siap di-deploy owner via EasyPanel Railpack (menunggu deploy & verifikasi); berikutnya migration constraint DB lalu F05
+- **Current task:** F08-T01 Ringkasan, F08-T02 Peserta & Tiket, F09-T01 scanner DONE 2026-12-07; berikutnya benefit (F09-T03) / CSV (F09-T04)
 - **Overall status:** IN_PROGRESS
 - **Active agent:** Claude Code
 - **Production access:** Not authorized and not used
@@ -283,3 +283,194 @@ After authorized PostgreSQL 18 installation in Laragon, follow `docs/LOCAL_DATAB
 - Instrumentasi: preflight memuat binary + mencetak memori/swap/overcommit/cgroup; `scripts/native-debug.cjs` dipreload ke semua proses `next build` untuk mencetak error dlopen asli. Terverifikasi di WSL (14 proses, build lulus).
 - Tidak ada perubahan dependency, lockfile, desain, Tailwind, Turbopack, atau metode Railpack. Install/Build/Start Command EasyPanel **tidak berubah**.
 - Next: owner deploy ulang dan kirim baris `[native-preflight]` + `[native-debug]`.
+
+### 2026-12-06, Claude Code — Akun dua password + menu admin & halaman Metode pembayaran
+
+- Permintaan owner: satu email dengan password biasa (admin operasional hari H, guest list, dll.) dan password developer (mengatur metode pembayaran); sesi password biasa tidak boleh membuka halaman pembayaran.
+- Backend: migration `admin_session_role` (role efektif per sesi, backfill least privilege); login selalu memverifikasi password biasa dan `DeveloperCredential` (tanpa kebocoran waktu); sesi DEVELOPER hanya dari password developer; otorisasi memakai role sesi; audit login menyimpan sessionRole/accountRole; endpoint `GET /api/v1/admin/settings/payment` (DEVELOPER-only, data asli); CLI `admin:create` + `ADMIN_DEVELOPER_PASSWORD`.
+- Frontend: `AdminShell` bersama (sidebar per role, panel akses ditolak, logout dialog), `lib/admin-nav.ts`, menu Ringkasan / Peserta / Verifikasi pembayaran / Tiket / Scanner check-in / Guest list (Segera) + Metode pembayaran (DEV); halaman `/admin/settings/payment` read-only; preview mode menampilkan PreviewUnavailable.
+- Akun lokal `admin@dev.com` dibuat (password lemah atas permintaan owner, hanya DB lokal; nilai password tidak dicatat di repo).
+- Tes: TESTING_REPORT bagian akun dua password (50 tes PASS, E2E PASS).
+- Belum: mengganti mode pembayaran (F10-T01 step-up + F10-T02 perubahan atomik/audit); modul guest list (F09-T02).
+
+### 2026-12-06, Claude Code — Batas minimum password CLI 12 → 4 karakter
+
+- Keputusan owner: minimum 4 karakter karena tidak ada akun admin lain yang akan ditambahkan. `backend/prisma/create-admin.ts` memakai `MIN_PASSWORD_LENGTH = 4`; flag `ADMIN_ALLOW_WEAK_PASSWORD` dihapus. Guard target database lokal tetap.
+- Uji: password 3 karakter ditolak (exit 1), target non-lokal ditolak (exit 1); typecheck & lint backend PASS.
+
+### 2026-12-06, Claude Code — Database development VPS via SSH tunnel, guard terpusat, uji end-to-end
+
+**Kondisi aktual (dilaporkan owner):** frontend preview terdeploy (EasyPanel Railpack, HTTPS, noindex, replica 1/1); VPS RAM 1,9 GiB + swap 2 GiB; PostgreSQL 18.7 EasyPanel; dev DB `novara_hipmi_dev` (user `novara_dev`) via tunnel 127.0.0.1:15432; production `novara_hipmi` tidak dipakai. F12-T00 → DONE.
+
+**Completed**
+
+- `backend/src/infrastructure/database-target.ts`: allowlist `local-dev` / `vps-dev-tunnel` / `local-test`, blok production di semua tujuan, wajib loopback, deteksi perintah Prisma destruktif.
+- `prisma.config.ts` menjaga semua perintah Prisma CLI (destruktif hanya di DB lokal disposable; production hanya `migrate deploy|status` + `HIPMI_ALLOW_PRODUCTION_DB=1` di masa depan).
+- Seed dibuat ulang idempoten (upsert event/kategori/pengaturan, `update: {}`); `admin:create` dengan prompt password tersembunyi + konfirmasi, guard allowlist; integration test memakai allowlist (`local-test` saja); server dev memvalidasi & mencetak target DB.
+- Skrip baru: `db:status`, `smoke:auth` (akun sementara, uji HTTP + audit, cleanup).
+- VPS dev: status migration up to date, Prisma Client ter-generate, seed demo terpasang (2× tanpa duplikasi).
+- Perbaikan tes time-bomb "expired session cookie".
+
+**Tests:** TESTING_REPORT bagian database development VPS (8 unit guard, guard nyata, smoke 15/15, E2E browser, 58 tes root PASS).
+
+**Menunggu owner:** membuat akun admin & developer dengan password kuat privat (`admin:create` interaktif); opsional merapikan baris `DATABASE_URL` ganda di `backend/.env`.
+
+**Next:** F10-T01 (developer step-up re-auth) setelah owner meninjau laporan ini.
+
+### 2026-12-06, Claude Code — AGENT_ACCESS.md diadopsi; insiden login 500; inventaris akses
+
+- Owner menetapkan mode semi-otonom lewat `AGENT_ACCESS.md` (least privilege; production, root SSH, sudo bebas, Docker socket, kredensial di chat = DENY).
+- Kredensial VPS/PostgreSQL yang dikirim owner di chat **tidak dipakai dan tidak dicatat**; owner disarankan merotasinya.
+- Insiden: login gagal "Terjadi kesalahan pada server" → tunnel 15432 tertutup (P1001); diperbaiki agar backend menjawab 503 `DATABASE_UNAVAILABLE`. Akun `admin@dev.com` hanya ada di Laragon lokal.
+- Tampilan error login diganti menjadi pesan inline + field invalid (tanpa kotak alert).
+- Kepatuhan AGENT_ACCESS: preflight identitas koneksi di seed/admin:create/smoke; minimum password 12 untuk VPS dev (lokal tetap 4); `smoke:auth` ke VPS dev butuh approval. Pengakuan: `smoke:auth` sebelumnya dijalankan ke VPS dev (insert+delete akun sementara) sebelum kebijakan ini diterima.
+- Konflik dilaporkan ke owner: permintaan menyalin `admin@dev.com` (password lemah) ke VPS dev vs AGENT_ACCESS "jangan menyalin credential demo/lemah ke VPS" dan "guard tidak boleh dilemahkan" → menunggu keputusan owner; tidak dieksekusi.
+- Inventaris akses: tunnel DOWN; Laragon UP; dev server UP; preview 200 + noindex; GitHub sinkron; SSH agent (`novara-vps-agent`, key khusus) belum disiapkan; role DB khusus agent belum ada (agent memakai `novara_dev` lewat `.env` milik owner).
+- Tes: TESTING_REPORT bagian insiden login 500 (62 tes PASS).
+- Keputusan owner (2026-12-06, override AGENT_ACCESS.md): minimum password 4 karakter di semua target development termasuk VPS dev; owner memberi izin menulis ke DB VPS dev. Akun `admin@dev.com` (DEVELOPER + password developer) dibuat di VPS dev; login dua password terverifikasi (ADMIN → payment 403, DEVELOPER → 200). Nilai password tidak dicatat.
+
+### 2026-12-06, Claude Code — Otomasi SSH tunnel DB development (DB_TUNNEL_SETUP.md)
+
+- Status: **BLOCKED** pada langkah owner (DB_TUNNEL_SETUP.md §1–3). Pemeriksaan lokal read-only: key `novara_db_tunnel` belum ada; alias `novara-db` belum ada; service ssh-agent Disabled; host key VPS sudah ada di known_hosts; port 15432 dipakai tunnel manual (ssh.exe, tidak dikelola helper → helper akan menolak tanpa mematikan proses).
+- Helper `scripts/ensure-db-tunnel.ps1` sudah ditinjau (mutex, hanya mengakui listener ssh.exe `novara-db` di 127.0.0.1, BatchMode + StrictHostKeyChecking, log di `%LOCALAPPDATA%\NovaraHipmi\Tunnel`); belum dijalankan.
+- Aturan "Database tunnel — local Windows development" ditambahkan ke AGENTS.md (§3) dan CLAUDE.md.
+- Berikutnya: owner menyelesaikan §1–3 dan menutup tunnel manual → agent menjalankan helper dua kali (started/existing) + `prisma migrate status` → catat hasil.
+- Update setup tunnel (2026-12-06): owner menyelesaikan DB_TUNNEL_SETUP.md §1–3 (key `novara_db_tunnel` di ssh-agent, user VPS `novara_tunnel` forwarding-only, alias `novara-db`). Insiden: `authorized_keys` awalnya hanya berisi prefix (54 byte, key tidak ter-paste) → Permission denied (publickey); diperbaiki owner dengan menulis file dari PowerShell; fingerprint cocok. Uji manual `ssh -N -T novara-db` + DBeaver: Connected.
+- Verifikasi agent: helper 2x → `TUNNEL_LISTENING ... (existing)` (listener = ssh.exe `novara-db` milik jendela owner, diakui sebagai managed); `prisma migrate status` → novara_hipmi_dev @127.0.0.1:15432, 2 migrasi, up to date; preflight identitas `novara_dev@novara_hipmi_dev`. Jalur `started` (helper membuka tunnel sendiri) BELUM diuji karena tunnel manual owner masih aktif.
+- Setup tunnel otomatis **DONE** (2026-12-06): tanpa listener, helper → `started`, panggilan kedua → `existing`; tunnel tetap hidup setelah proses pemanggil selesai; `prisma migrate status` up to date; backend login akun fiktif → 401 (DB terjangkau). Keterbatasan: helper hanya bisa dijalankan dari sesi dengan execution policy proses yang mengizinkan (tool PowerShell agent); dari Git Bash/PowerShell biasa diblokir `RemoteSigned` ("not digitally signed") — policy tidak diubah, keputusan owner bila ingin dipakai manual. Setelah reboot owner perlu `Start-Service ssh-agent` + `ssh-add`.
+
+### 2026-12-06, Claude Code — F10-T01 Developer step-up re-auth: DONE
+
+- Koreksi: F10-T01 sebelumnya tertulis DONE di plan padahal hanya tabel `StepUpGrant` yang ada; kini benar-benar diimplementasikan.
+- Baru: `backend/src/modules/step-up/step-up.ts` (StepUpService, PrismaStepUpRepository, scope `payment-mode:change`, TTL 5 menit, sekali pakai via UPDATE bersyarat, grant lama dihanguskan, verifikasi scrypt dengan dummy hash), `step-up-http.ts` (`POST /api/v1/admin/settings/payment/reauth`, DEVELOPER + CSRF, rate limit 5/akun & 20/IP per 15 menit, audit STEP_UP_FAILED/RATE_LIMITED/GRANTED tanpa secret); contracts `stepUpRequestSchema`, `stepUpResponseSchema`, `STEP_UP_SCOPES`; wiring `app.ts` (`deps.stepUp`) dan `server.ts`. Tanpa migrasi (tabel sudah ada di `init`).
+- Tes: `tests/step-up.test.ts` 10/10, integrasi 4/4 (konsumsi paralel → 1), root lint/typecheck/test PASS (frontend 21, backend 50), uji langsung ke VPS dev PASS. Detail: TESTING_REPORT.md.
+- Keterbatasan: grant terikat akun + IP hash (bukan sesi; skema tidak punya `sessionId`, menambahnya butuh migrasi). Rate limiter in-memory (reset saat restart, sesuai desain single instance). UI dialog konfirmasi masuk F10-T02.
+- Berikutnya: F10-T02 — `PATCH /api/v1/admin/settings/payment` (grant + versi optimistik + transaksi + audit old/new/reason; hanya pendaftaran baru) dan UI radio card + dialog password developer.
+
+### 2026-12-06, Claude Code — F10-T02 Payment mode settings: DONE
+
+- Backend: `PrismaPaymentModeWriter` + `PATCH /api/v1/admin/settings/payment` (`payment-settings.ts`), `consumeGrantIn()` (konsumsi grant di dalam transaksi) + `stepUpRequiredError()` (`step-up.ts`), contracts `paymentModeChangeRequestSchema`, `STEP_UP_TOKEN_HEADER`; wiring `deps.paymentModeWriter`.
+- Frontend: kartu metode jadi radio sungguhan (keyboard/screen reader), kolom alasan (`TextAreaField` baru di `ui/field.tsx`), dialog konfirmasi password developer, notifikasi sukses/konflik, reload otomatis; `apiRequest` menerima `headers`; `lib/admin-settings.ts` + `requestPaymentStepUp`, `changePaymentMode`; CSS kartu interaktif + reduced motion + tombol mobile.
+- Tes: lihat TESTING_REPORT (HTTP 4/4, integrasi termasuk rollback/race/snapshot, browser nyata + mock). Root lint/typecheck/test PASS.
+- Catatan: pendaftaran baru (F05-T03) harus membaca `PaymentSettings.activeMode` saat reservasi dan menyimpannya ke `Registration.modeSnapshot`.
+
+### 2026-12-06, Claude Code — F09-T02 Guest list: DONE
+
+- Backend: `backend/src/modules/guests/{guests,guests-http}.ts` (`PrismaGuestRepository`, router `/api/v1/admin/guests`: list/cari/filter, tambah tamu dengan kode otomatis/kustom, check-in wajib catatan identitas, sekali per tamu via UNIQUE + penanganan P2002, audit tanpa nama); contracts `guestCreateRequestSchema`, `guestCheckInRequestSchema`, `guestListQuerySchema`, `GuestView`, `GuestListView`; wiring `deps.guests`. Tanpa migrasi (tabel `Guest`/`GuestAttendance` sudah ada).
+- Frontend: `/admin/guests` (`admin-guests.tsx`, `guest-list-panel.tsx`, `lib/admin-guests.ts`), menu Guest list aktif untuk semua role panitia; statistik, cari (debounce 300 ms), filter segmen, daftar, muat lebih banyak, dialog check-in (chip isi cepat), dialog tambah tamu (hanya ADMIN/DEVELOPER), state loading/kosong/error/memperbarui, update langsung setelah check-in, CSS responsif + reduced motion.
+- Tes: TESTING_REPORT (HTTP 4/4, integrasi race 5→1, browser nyata). 3 tamu "(demo)" dibuat di VPS dev untuk uji.
+- Keterbatasan: belum ada edit/hapus tamu, impor CSV, dan benefit tamu (F09-T03). F09-T01 (scanner) belum dikerjakan; guest list tidak bergantung padanya.
+
+### 2026-12-06, Claude Code — F08-T03 Pengaturan acara/kategori + F05-T01 kartu landing: DONE
+
+- Permintaan owner: formulir/kartu kategori diatur dari admin (harga, ketentuan, kuota, buka/tutup), kartu depan harus sesuai, admin bisa menutup saat penuh.
+- Backend: `backend/src/modules/event-settings/{event-settings,event-settings-http}.ts` — `computeAvailability` (server menghitung open/full/closed/upcoming), `PrismaEventSettingsRepository` (hitung slot, update kategori transaksional dengan `updatedAt` optimistik, kuota ≥ terisi, aturan publikasi, benefit upsert/nonaktif), `GET /api/v1/public/event`, `GET/PATCH /api/v1/admin/event-settings[/event|/categories/:id]` + audit. Contracts baru (categoryUpdateRequestSchema, eventStatusUpdateRequestSchema, AdminEventSettingsView, PublicEventView, REGISTRATION_STATES). Tanpa migrasi.
+- Frontend: `/admin/settings/event` (menu "Pengaturan acara", ADMIN/DEVELOPER; disembunyikan dari SCANNER) dengan status acara + dialog konfirmasi, editor per kategori (switch buka/tutup, meter slot, harga/kuota/pemain per tim, deskripsi, benefit, indikator belum disimpan); komponen `ui/switch.tsx`; landing `page.tsx` async membaca `lib/public-event.ts` (status chip, harga Rupiah, kuota + sisa slot, benefit, CTA nonaktif saat penuh/ditutup); `/register/[category]` mengikuti status yang sama.
+- Keputusan/keterbatasan: "ketentuan" sementara memakai deskripsi singkat (≤280), pemain per tim dan benefit; kolom ketentuan khusus butuh migrasi (perlu persetujuan apply ke VPS dev). Formulir pendaftaran online (F05-T02) belum ada: kategori "dibuka" saat ini mengarah ke halaman yang menyatakan formulir sedang disiapkan.
+- Tes: TESTING_REPORT bagian F08-T03/F05-T01. `next build` belum dijalankan.
+
+### 2026-12-07, Claude Code — F05-T02/T03/T04 formulir pendaftaran + reservasi atomik + akses status: DONE
+
+- Owner: poster resmi `docs/poster.jpeg` (fakta dicatat di IMPLEMENTATION_PLAN "Owner input 2026-12-07"); tugas besok OWN-1207-1..4 (rename BEYOND THE COURT, benefit sama + prizepool Tournament, kontak footer, logo menunggu upload).
+- Backend: `backend/src/modules/registrations/{registrations,registrations-http}.ts` — `RegistrationService` (transaksi + `SELECT … FOR UPDATE` kategori, slot via `slotHoldingWhere` bersama, periode pendaftaran, snapshot harga/mode, TeamMember, PaymentAttempt, token akses HMAC dari idempotency key, hanya hash disimpan), router `/api/v1/registrations` (create, access, me, delete me; cookie peserta; rate limit; audit). `computeAvailability` kini memakai `registrationOpenAt/CloseAt`. Config baru `REGISTRATION_HOLD_HOURS` (24, provisional), `PARTICIPANT_SESSION_DAYS` (30). Tanpa migrasi.
+- Frontend: `/register/[category]` menampilkan formulir saat dibuka (aside ringkasan + `components/registration/registration-form.tsx`: langkah Data → Periksa → Selesai, validasi dengan schema contracts, fokus terkelola, pilihan delegasi kartu, consent, tautan pribadi + salin); `/tiket` jadi status privat (`ticket-status.tsx`: tukar token fragment → cookie, URL dibersihkan, status/biaya/batas bayar, hapus akses); `lib/registrations.ts`, `lib/format.ts`; CSS + reduced motion.
+- Tes: TESTING_REPORT 2026-12-07. Data uji tertinggal di VPS dev (4 registrasi PENDING berlabel uji: 1 Tournament, 3 Fun Match).
+- Berikutnya: F06-T01 instruksi pembayaran manual (rekening resmi dari pengaturan; butuh data rekening dari panitia) dan F06-T02 unggah bukti; lalu menu Peserta (F08-T02).
+
+### 2026-12-07 (sesi 2), Claude Code — checkpoint backend: hapus tamu + F06 pembayaran manual
+
+- OWN-1207-5: `DELETE /api/v1/admin/guests/:id` (ADMIN/DEVELOPER, CSRF); tamu sudah check-in → 409 GUEST_CHECKED_IN; DELETE bersyarat (tanpa attendance) + tangani FK; audit GUEST_DELETED (kode undangan saja).
+- F06-T01: rekening resmi di `PaymentSettings.manualBankConfig` via `PUT /api/v1/admin/settings/payment/bank` (DEVELOPER + step-up scope baru `payment-bank:change` + versi optimistik + audit PAYMENT_BANK_CHANGED old/new). `/reauth` kini menerima `scope`. Publikasi acara MANUAL ditolak tanpa rekening valid (409 PAYMENT_NOT_CONFIGURED). Status peserta menampilkan `paymentInstructions` hanya bila rekening valid.
+- F06-T02: `POST /api/v1/registrations/me/payment-proof` (cookie peserta, body mentah PNG/JPEG/PDF ≤5 MB, magic bytes wajib cocok dengan Content-Type, rate limit 10/IP/15 menit) → `infrastructure/private-storage.ts` (nama acak, mode 600, SHA-256) + `PaymentProof` berversi (lama → SUPERSEDED), attempt → PENDING_VERIFICATION, slot ditahan selama verifikasi (`reservationExpiresAt = null`). Config `PRIVATE_UPLOAD_DIR`.
+- F06-T03/T04: `backend/src/modules/payments/payment-review{,-http}.ts` — `GET /api/v1/admin/payments` (antrean MANUAL, filter/cari, hitungan), `GET /proofs/:id/file` (stream privat, nosniff, CSP sandbox, no-store, audit PAYMENT_PROOF_VIEWED), `POST /:id/approve` (bukti terbaru PENDING, FOR UPDATE, referensi mutasi unik, attempt PAID + registrasi CONFIRMED + outbox PAYMENT_APPROVED + audit), `POST /:id/reject` (alasan wajib, hold diulang, outbox PAYMENT_REJECTED + audit).
+- Tes backend: 81/81 (baru: `tests/payments.integration.test.ts` 4 skenario, hapus tamu HTTP + integrasi, PUT /bank HTTP). Frontend menyusul.
+- Frontend (sesi 2): Guest list tombol hapus + dialog (`guest-list-panel.tsx`, `lib/admin-guests.ts`); halaman developer: `step-up-dialog.tsx` (dialog password developer bersama, dipakai ganti metode & rekening), `manual-bank-section.tsx`; peserta `/tiket`: `payment-section.tsx` (instruksi + salin, unggah bukti, status bukti/alasan tolak); admin: menu **Verifikasi pembayaran** aktif (`/admin/payments`, `payment-queue-panel.tsx`, `lib/admin-payments.ts`: statistik, filter, cari, dialog lebar tinjau bukti gambar/PDF + riwayat, setujui dengan referensi mutasi, tolak dengan alasan, update langsung); `Dialog` mendapat `size="wide"`; `apiRequest` mendukung `rawBody`.
+- Status: OWN-1207-5, F06-T01..T04 **DONE**. Tes: TESTING_REPORT 2026-12-07 sesi 2.
+- Insiden: skrip uji menimpa pengaturan Fun Match owner di VPS dev → dipulihkan dari audit; rekening demo dikosongkan. Pelajaran: baca state dan pulihkan nilai persis sebelumnya.
+- Berikutnya: F07-T01/T02 tiket QR saat pembayaran disetujui + halaman tiket; F07-T03 pengirim email outbox (sink lokal); menu Peserta (F08-T02).
+
+### 2026-12-07 (sesi 2b), Claude Code — keputusan owner: OWN-1207-6/7/8 DONE
+
+- OWN-1207-6: tamu yang sudah check-in boleh dihapus (`guests.ts` remove: attendance + tamu dalam satu transaksi; `GUEST_HAS_RECORDS` bila ada referensi lain); UI tombol hapus di baris "Hadir" + peringatan di dialog.
+- OWN-1207-7: `PaymentReviewService.revokeApproval` + `POST /api/v1/admin/payments/:id/revoke` (alasan wajib, tidak menghapus data, registrasi kembali PENDING + hold, tiket dicabut bila ada, ditolak bila sudah check-in); UI "Batalkan persetujuan" di dialog detail pembayaran disetujui.
+- OWN-1207-8: QRIS statis — contracts (`ManualQrisView`, header QRIS), `PrivateStorage.saveQris`, `readManualQris`/`PrismaManualBankWriter.updateQris`, route `PUT/DELETE/GET /api/v1/admin/settings/payment/qris`, `GET /api/v1/registrations/me/qris`, publikasi butuh rekening ATAU QRIS; frontend `qris-section.tsx`, pilihan saluran di `payment-section.tsx`, copy netral ("bukti pembayaran").
+- Owner aktif memakai VPS dev selama sesi (membatalkan persetujuan, menghapus 4 tamu) — dicek via audit sebelum uji; uji agent dipulihkan.
+- Tes: TESTING_REPORT sesi 2b. Berikutnya tetap: F07 tiket QR, email outbox sender, menu Peserta.
+- OWN-1207-9 (2026-12-07): formulir pendaftaran kini 4 langkah — Data → Periksa → **Bayar** → Selesai. Setelah kirim, formulir memuat status lewat cookie peserta dan menampilkan `PaymentSection` (transfer/QRIS + unggah bukti) langsung; setelah bukti terkirim pindah ke Selesai ("menunggu verifikasi"). Komponen tautan pribadi dipisah (`PrivateLinkBox`). Uji browser dengan API di-mock (tanpa menulis DB dev).
+
+### 2026-12-07 (sesi 2d), Claude Code — F07-T01/T02 tiket QR + OWN-1207-10 Tiket saya via nomor pendaftaran: DONE
+
+- Backend: `modules/tickets/{ticket-crypto,tickets}.ts` (token acak, hash, AES-256-GCM, `issueTicketIn` dalam transaksi persetujuan, terbit ulang setelah pembatalan); `RegistrationService.ticketByToken` + `lookup`; route `GET /registrations/me/ticket`, `POST /registrations/lookup` (rate limit per IP & per nomor); config `TICKET_ENCRYPTION_KEY`; status view `ticket`.
+- Frontend: `ticket-card.tsx` (QR via `qrcode`, unduh PNG, cetak, animasi reveal + reduced motion, print CSS); `/tiket` form "Cek pendaftaran & tiket" (nomor + email) menggantikan instruksi tautan; formulir pendaftaran menampilkan kotak "Simpan nomor pendaftaran" (tautan tidak lagi ditampilkan); copy FAQ/pembayaran diganti ke nomor pendaftaran.
+- Keputusan keamanan: owner minta "masukkan nomor pendaftaran"; diimplementasikan nomor **+ email** karena PROJECT_SPEC melarang akses tiket hanya dengan ID. Owner dapat memutuskan lain.
+- DEPLOYMENT_GUIDE: catatan env backend (`TICKET_ENCRYPTION_KEY`, volume `PRIVATE_UPLOAD_DIR`).
+- Berikutnya: menu admin Tiket + Scanner check-in (F09-T01) memakai `tokenHash`; email outbox sender (F07-T03); menu Peserta (F08-T02).
+
+### 2026-12-07 (sesi 2e), Claude Code — F07-T03 email outbox sender: DONE (SMTP menunggu App Password owner)
+
+- Backend: `modules/email/{mail-transport,email-renderer,outbox-worker}.ts`; config `EMAIL_PROVIDER/SMTP_*/EMAIL_FROM/EMAIL_DEV_ALLOWLIST/EMAIL_WORKER_INTERVAL_SECONDS/PUBLIC_SITE_URL`; worker dijalankan di `server.ts` (berhenti saat shutdown); konfirmasi pendaftaran diantrikan di transaksi pendaftaran; email "approved" terpisah dihapus (email tiket menggantikannya).
+- Owner memilih Gmail pribadi sebagai pengirim (alamat hanya di `.env` privat, tidak di repo/dokumen); development dibatasi allowlist.
+- Template email disesuaikan desain situs (Option B).
+- Berikutnya: owner isi App Password → uji kirim nyata ke alamat allowlist; lalu scanner check-in (F09-T01) dan menu admin Tiket (kirim ulang).
+- 2026-12-07: `backend/.env` dirapikan atas permintaan owner (dikelompokkan, `DATABASE_URL` ganda → alternatif Laragon jadi komentar, bagian email Gmail; cadangan `.env.bak-2026-12-07`, gitignored). Owner mengisi App Password; backend mode SMTP + allowlist; 2 email uji "[UJI]" diterima server Gmail.
+- 2026-12-07 keputusan owner (AskUserQuestion): **setuju migrasi aditif ke VPS dev** untuk undangan tamu; undangan dikirim otomatis saat tamu ditambahkan dengan email + tombol kirim ulang.
+
+### 2026-12-07 (sesi 2f), Claude Code — OWN-1207-11 undangan tamu QR via email: DONE
+
+- Migrasi aditif `20261207060000_guest_invitation` (disetujui owner) diterapkan ke lokal, test, VPS dev. Backend: `PrismaGuestRepository(db, crypto)` (token undangan + outbox dalam transaksi, `invite()` kirim ulang/ganti email dengan rotasi QR), route `POST /admin/guests/:id/invite`, renderer `GUEST_INVITATION` ("KAMU DIUNDANG."), worker/renderer mendukung baris outbox tamu, prefix QR `HPG1.`. Frontend: kolom email di tambah tamu, status undangan (termasuk "Pratinjau saja"), tombol & dialog kirim ulang.
+- Temuan: alamat Gmail owner di `.env` berbeda dari yang ditulis di chat; allowlist mencegah kirim ke alamat yang salah. Dua `tsx watch` backend berjalan bersamaan — perlu owner tutup salah satu.
+- Berikutnya: scanner check-in (F09-T01) untuk QR peserta `HPT1.` dan tamu `HPG1.`.
+
+### 2026-12-07 (sesi 2g), Claude Code — F09-T01 scanner check-in + F08-T02 Peserta: DONE
+
+- Owner: pengirim Gmail jadi eridholim69@gmail.com — `backend/.env` sudah memakai alamat itu (SMTP_USER, EMAIL_FROM, allowlist; dicek tanpa mencetak nilai), tidak ada perubahan.
+- Backend: `modules/check-in/{check-in,check-in-http}.ts` — `POST /admin/check-in/scan` (lookup, tanpa menulis kehadiran) dan `POST /admin/check-in/confirm` (server me-resolve ulang kode; `Attendance.ticketId` UNIQUE + `FOR UPDATE` tiket). Menerima QR `HPT1.`/`HPG1.`, nomor `REG-…` dan kode undangan tamu; kode diketik & tamu wajib catatan identitas. Verdict READY / ALREADY_CHECKED_IN / NOT_PAID / TICKET_REVOKED / NOT_FOUND; audit `CHECK_IN_SCANNED`, `PARTICIPANT_CHECKED_IN`, `GUEST_CHECKED_IN`, `CHECK_IN_DUPLICATE`, `CHECK_IN_REJECTED` (id saja, catatan identitas di `reason`).
+- Backend: `modules/participants/{participants,participants-http}.ts` — `GET /admin/participants` (cari, filter status/kategori, paginasi, statistik + kuota per kategori), `GET /admin/participants/:id` (pembayaran & bukti, tiket, check-in, riwayat email), `POST /admin/participants/:id/resend-ticket` (TICKET_RESEND, tidak dobel bila masih antre). ADMIN/DEVELOPER saja; SCANNER 403.
+- Kontrak: `checkInScanRequestSchema`, `checkInConfirmRequestSchema`, `CheckInScanView`, `participantListQuerySchema`, `ParticipantListView`, `ParticipantDetailView`. Tanpa migrasi.
+- Frontend: `/admin/scanner` (kamera belakang, BarcodeDetector → fallback `jsqr` dimuat saat perlu, jeda setelah satu kode terbaca, kamera mati saat halaman ditinggal/tab disembunyikan, input manual, kartu hasil berwarna + getar, riwayat perangkat), `/admin/participants` (statistik, bar kuota, filter, dialog detail, kirim ulang tiket). Menu Peserta & Scanner aktif; Peserta disembunyikan dari sesi SCANNER. `apiRequest` kini meneruskan `data` pada respons gagal (`details`).
+- Dependensi baru frontend: `jsqr@^1.4.0` (Apache-2.0), dipasang via `--package-lock-only` + `npm install`.
+- Berikutnya: menu admin Tiket (atau digabung ke Peserta), benefit (F09-T03), laporan CSV (F09-T04).
+
+### 2026-12-07 (sesi 2h), Claude Code — Scanner balik kamera + menu admin Tiket (bagian F08-T02): DONE
+
+- Scanner: tombol "Kamera depan/belakang" bila perangkat punya >1 kamera (`facingMode` exact → fallback ideal; video depan dicerminkan; loop decode lama berhenti otomatis lewat generation counter).
+- Backend `modules/tickets/{ticket-admin,ticket-admin-http}.ts`: `GET /admin/tickets` (status tiket, status email terakhir SENT/PREVIEW/QUEUED/FAILED/CANCELLED/NONE, kehadiran, statistik, `technicalMeetingAt`), `POST /admin/tickets/:registrationId/resend`, `POST /admin/tickets/:registrationId/reissue` (alasan wajib; token baru atomik → QR lama NOT_FOUND di scanner; email tiket yang masih antre dibatalkan; TICKET_DELIVERY baru; ditolak bila sudah check-in/dibatalkan; audit `TICKET_REISSUED`). ADMIN/DEVELOPER saja. Logika kirim ulang dipakai bersama menu Peserta (`queueTicketResend`).
+- "Belum terkirim" = tiket aktif, peserta belum hadir, belum ada email tiket yang benar-benar terkirim (pratinjau lokal tidak dihitung terkirim).
+- Frontend `/admin/tickets`: statistik, peringatan tiket belum terkirim (+ target H-3 technical meeting bila tanggal diatur — belum bisa diatur di Pengaturan acara), cari/filter, Kirim ulang, dialog Terbitkan ulang. Menu Tiket aktif (disembunyikan dari SCANNER).
+- Berikutnya: benefit (F09-T03), laporan CSV (F09-T04); field tanggal technical meeting di Pengaturan acara bila owner mau.
+
+### 2026-12-07 (sesi 2i), Claude Code — F08-T01 Ringkasan admin: DONE
+
+- Backend `modules/dashboard/{dashboard,dashboard-http}.ts`: `GET /admin/dashboard` menyusun data dari service yang sama dengan menu Peserta/Tiket/Pengaturan acara (angka selalu sama). Pendapatan = jumlah PaymentAttempt PAID saja; menunggu verifikasi = PENDING_VERIFICATION (+ yang terlama); email gagal semua jenis. Sesi SCANNER → `scope: "door"` (hanya kehadiran, tanpa uang/data peserta) — ditegakkan di server.
+- Frontend `/admin`: kartu acara (status, tanggal/venue atau TBA, mode bayar), "Perlu tindakan" (Draft, bukti menunggu + lama menunggu, tiket belum terkirim/gagal, email lain gagal; masing-masing tautan), angka utama, kuota kategori, kehadiran peserta/tamu + tombol scanner, 5 pendaftar terbaru. `/admin/tickets?status=undelivered` memilih filter dari URL. `STATE_LABEL` diekspor dari event-settings-panel untuk dipakai ulang.
+
+### 2026-12-07 (sesi 2j), Claude Code — OWN-1207-2 benefit bersama + prizepool Mini Tournament: DONE
+
+- Kontrak: `eventExtrasUpdateRequestSchema` (benefits ≤10, `tournamentPrize` ≤120), `benefits` dihapus dari `categoryUpdateRequestSchema`; `AdminEventSettingsView.event.{benefits,tournamentPrize}`, kategori admin/publik + `prize`.
+- Backend `event-settings.ts`: `readEventExtras` (baca `Event.publishedContent`, fallback gabungan benefit kategori lama), `updateEventExtras` (cek `updatedAt` event, gabung JSON tanpa menghapus kunci lain, sinkron `CategoryBenefit` semua kategori, yang dihapus dinonaktifkan). Route `PATCH /admin/event-settings/extras` + audit `EVENT_EXTRAS_UPDATED`. Tanpa migrasi.
+- Frontend: kartu "Benefit & prizepool" di Pengaturan acara; blok prizepool lime di kartu Mini Tournament dan aside `/register/tournament`.
+- VPS dev diisi sesuai poster lewat UI admin (permintaan owner). Nilai lama tercatat di HANDOFF.
+- Tes: backend 14 file / 102 tes PASS; frontend 24 tes PASS; tsc + eslint bersih. Browser Edge 1280/360 PASS.
+- Berikutnya: penukaran benefit (F09-T03) atau laporan CSV (F09-T04); konfirmasi owner untuk harga Fun Match Rp175.000 sesuai poster.
+
+### 2026-12-07 (sesi 2k), Claude Code — OWN-1207-12 jadwal acara + countdown, harga Fun Match: DONE
+
+- Kontrak: `EventScheduleView`, `eventScheduleUpdateRequestSchema`; `schedule` di view admin/publik/status/tiket.
+- Backend: `readSchedule`/`scheduleSelect`, `updateEventSchedule` (tanpa migrasi: kolom Event + `publishedContent.schedule`), route `PATCH /admin/event-settings/schedule` + audit `EVENT_SCHEDULE_UPDATED`; email konfirmasi/tiket/undangan memuat jadwal & venue (`scheduleText`).
+- Frontend: kartu "Jadwal acara" di admin, section "Save the date" + `EventCountdown` (mulai setelah hydrate, per detik, ringkasan sr-only), hero/band/FAQ dinamis, jadwal di e-ticket & Tiket Saya.
+- VPS dev: harga Fun Match 175.000 via UI admin. Jadwal sudah diisi owner (12 Des 15.00–21.00, TM 11 Des 19.00, belum final).
+- Owner: nama acara jadi "BREAK THE COURT: VOLUME 1" (OWN-1207-1, dikerjakan nanti).
+- Tes: backend 14 file / 104 tes PASS; frontend 6 file / 26 tes PASS; tsc + eslint bersih. Browser Edge 1280/390/360 + reduced motion PASS.
+
+### 2026-12-07 (sesi 2l), Claude Code — Technical meeting di section/tiket/email + OWN-1207-1 rename: DONE
+
+- Technical meeting: section "Save the date" (grid 2×2), e-ticket, Tiket Saya, email konfirmasi & tiket QR (`scheduleText().meeting`, `formatMeeting`).
+- Rename: `title` ditambahkan ke `eventScheduleUpdateRequestSchema` (audit `EVENT_SCHEDULE_UPDATED` mencatat nama lama/baru); hero + metadata `BREAK THE COURT: VOLUME 1`; VPS dev `Event.title` "HIPMI PT UNJ" → "BREAK THE COURT: VOLUME 1".
+- Tes: backend 14 file / 104 tes PASS; frontend 6 file / 26 tes PASS; tsc + eslint bersih. Browser Edge 1280/360 PASS (tanpa overflow/error).
+- Revisi owner: hero tiga baris "Break / the / Court" + tag pilox "Vol. 1" di samping COURT (Permanent Marker, Apache 2.0). Browser 1280/768/390/360 tanpa overflow/error; reduced motion tanpa animasi.
+
+### 2026-12-07 (sesi 2m), Claude Code — OWN-1207-4 logo header/footer: DONE
+
+- Logo transparan (`public/assets/logos/transparent/`), header 4 logo + nama acara + "HIPMI PT UNJ / 2026", footer "Presented by" + "Powered by: Novara".
+- Insiden: `globals.css` sempat terhapus isinya oleh script agent; dipulihkan dari checkpoint file-history 17:08 + CSS logo diterapkan ulang.
+- Tes: frontend tsc + eslint bersih, 26 tes PASS. Browser Edge 6 lebar layar PASS.

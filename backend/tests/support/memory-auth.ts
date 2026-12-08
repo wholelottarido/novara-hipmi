@@ -11,8 +11,8 @@ export class MemoryAuthRepository implements AuthRepository {
   readonly admins = new Map<string, AdminIdentity>();
   readonly sessions = new Map<string, StoredAdminSession>();
 
-  addAdmin(email: string, passwordHash: string, role: AdminRole, isActive = true): AdminIdentity {
-    const admin = { id: randomUUID(), email, passwordHash, role, isActive };
+  addAdmin(email: string, passwordHash: string, role: AdminRole, isActive = true, developerPasswordHash: string | null = null): AdminIdentity {
+    const admin = { id: randomUUID(), email, passwordHash, developerPasswordHash, role, isActive };
     this.admins.set(email, admin);
     return admin;
   }
@@ -21,13 +21,14 @@ export class MemoryAuthRepository implements AuthRepository {
     return Promise.resolve(this.admins.get(email) ?? null);
   }
 
-  createSession(input: { adminId: string; tokenHash: string; expiresAt: Date }) {
+  createSession(input: { adminId: string; tokenHash: string; role: AdminRole; expiresAt: Date }) {
     const admin = [...this.admins.values()].find((candidate) => candidate.id === input.adminId);
     if (!admin) throw new Error("Admin fixture missing.");
     const id = randomUUID();
     this.sessions.set(input.tokenHash, {
       id,
-      admin: { id: admin.id, email: admin.email, role: admin.role, isActive: admin.isActive },
+      admin: { id: admin.id, email: admin.email, role: input.role, isActive: admin.isActive },
+      accountRole: admin.role,
       tokenHash: input.tokenHash,
       expiresAt: input.expiresAt,
       revokedAt: null

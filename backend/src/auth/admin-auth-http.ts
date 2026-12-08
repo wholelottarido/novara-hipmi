@@ -46,7 +46,7 @@ function requestIdOf(request: Request): { requestId?: string } {
   return typeof id === "string" || typeof id === "number" ? { requestId: String(id) } : {};
 }
 
-function readCookie(request: Request, name: string): string | undefined {
+export function readCookie(request: Request, name: string): string | undefined {
   const header = request.headers.cookie;
   if (!header) return undefined;
   for (const part of header.split(";")) {
@@ -211,6 +211,7 @@ export function createAdminAuth(options: AdminAuthHttpOptions) {
       eventType: "ADMIN_LOGIN_SUCCEEDED",
       entityType: "AdminUser",
       entityId: result.admin.id,
+      newValues: { sessionRole: result.admin.role, accountRole: result.accountRole },
       ...(requestId ? { requestId } : {}),
       ipHash
     });

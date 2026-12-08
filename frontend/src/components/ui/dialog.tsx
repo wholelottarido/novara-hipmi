@@ -14,7 +14,8 @@ export function Dialog({
   title,
   description,
   children,
-  footer
+  footer,
+  size = "md"
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +23,8 @@ export function Dialog({
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
+  /** "wide" for review dialogs that show a document next to its details. */
+  size?: "md" | "wide";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -44,7 +47,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={size === "wide" ? "dialog dialog-wide" : "dialog"}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {

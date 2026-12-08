@@ -23,7 +23,7 @@ export function logoutAdmin(csrfToken: string): Promise<ApiResult<undefined>> {
 export function loginErrorMessage(result: Extract<ApiResult<unknown>, { ok: false }>): string {
   switch (result.code) {
     case "INVALID_CREDENTIALS":
-      return "Email atau password tidak valid.";
+      return "Email atau password salah. Periksa lagi lalu coba ulang.";
     case "RATE_LIMITED": {
       const minutes = result.retryAfterSeconds ? Math.max(1, Math.ceil(result.retryAfterSeconds / 60)) : null;
       return minutes

@@ -134,3 +134,268 @@ Simulasi EasyPanel pada salinan bersih repo (`git ls-files -co --exclude-standar
 | Build penuh dengan hook (WSL) | PASS | exit 0, 27,7 dtk, peak RSS 666 MB; hook aktif di 14 proses termasuk worker `transforms_postcss` Turbopack |
 | Windows lint / typecheck / tes frontend | PASS | 19 tes frontend |
 | Penyebab final di EasyPanel | PENDING | butuh baris `[native-preflight]`/`[native-debug]` dari deploy berikutnya |
+
+## 2026-12-06 — Claude Code: akun dua password (ADMIN/DEVELOPER per sesi) + halaman Metode pembayaran
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Migration `20261206124752_admin_session_role` (kolom `AdminSession.role`, backfill least-privilege) | PASS | dev: 5 sesi lama → ADMIN; test DB: migrate deploy |
+| Provisioning `admin@dev.com` (DEVELOPER + DeveloperCredential, flag password lemah lokal) | PASS | 2 hash scrypt, tanpa plaintext |
+| Backend unit/HTTP (in-memory) | PASS | password biasa → sesi ADMIN, password developer → sesi DEVELOPER; password developer ditolak untuk akun non-DEVELOPER; `/session` melaporkan role sesi; `/admin/settings/payment` 401/403+audit/200 |
+| Backend integration (PostgreSQL test DB) | PASS | `AdminSession.role` ADMIN vs DEVELOPER tersimpan; `PrismaPaymentSettingsReader` membaca event/pengaturan nyata (data tes dibersihkan) |
+| Frontend unit `admin-nav` | PASS | ADMIN tanpa menu Metode pembayaran; DEVELOPER dengan menu |
+| E2E browser (Edge, backend + DB lokal) | PASS | password salah → pesan generik; sesi ADMIN → menu tanpa Metode pembayaran, URL langsung "Akses ditolak", API langsung 403; sesi DEVELOPER → menu + Metode pembayaran, data asli (Transfer manual aktif, Midtrans belum siap, pending 0/0); 0 console error; overflow 0 di 1280 & 390 |
+| Audit DB | PASS | `ADMIN_LOGIN_SUCCEEDED {sessionRole, accountRole}`, `AUTHZ_DENIED GET /api/v1/admin/settings/payment/`, `ADMIN_LOGIN_FAILED` |
+| Root lint / typecheck / backend build | PASS | |
+| Root tests | PASS | frontend 21, backend 27, contracts 2 = 50 |
+| Ganti metode pembayaran (step-up re-auth) | NOT_STARTED | F10-T01/T02; UI "coming soon" tanpa tombol palsu |
+
+## 2026-12-06 — Claude Code: database development VPS (SSH tunnel) + guard + uji end-to-end
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Resolusi env | INFO | `DATABASE_URL` → `novara_dev@127.0.0.1:15432/novara_hipmi_dev` (baris terakhir dari dua baris di `.env`); `TEST_DATABASE_URL` → Laragon `hipmi_padel_test` |
+| Unit allowlist `database-target.test.ts` | PASS | 8 tes: local/VPS dev diterima, test hanya local-test, production ditolak (termasuk via tunnel), non-loopback/user/port asing ditolak, password tidak bocor, klasifikasi perintah Prisma |
+| Guard nyata | PASS | `prisma generate` lulus; `prisma db execute` (SELECT 1) ke VPS dev ditolak sebelum koneksi; prisma/seed/admin:create ke nama DB production (port 1) ditolak; admin:create ke DB test ditolak |
+| `npm run db:status` (VPS dev) | PASS | "2 migrations found … Database schema is up to date!"; PostgreSQL 18.7; 22 tabel |
+| `npm run db:generate` | PASS | Prisma Client 7.10.1 |
+| Seed development 2× (VPS dev) | PASS | run 1: event DRAFT + 2 kategori nonaktif (0/0) + MANUAL dibuat; run 2: "sudah ada (tidak diubah)", tanpa duplikasi |
+| Backend dev start | PASS | log `Database: novara_dev@127.0.0.1:15432/novara_hipmi_dev (vps-dev-tunnel)` |
+| `npm run smoke:auth` (backend + VPS dev) | PASS 15/15 | health; password salah 401; origin asing 403; login ADMIN; session no-store; ADMIN→payment 403; logout tanpa CSRF 403; logout 204; session setelah logout 401; akun DEVELOPER+password biasa → ADMIN; →payment 403; password developer → DEVELOPER; →payment 200 (data DB); audit FAILED/SUCCEEDED/AUTHZ_DENIED/LOGOUT tanpa email/password; `AdminSession.role` ADMIN,DEVELOPER. Akun sementara dihapus; audit dipertahankan |
+| E2E browser (frontend lokal + backend + VPS dev) | PASS | ADMIN: menu tanpa Metode pembayaran, URL langsung "Akses ditolak", logout dialog; DEVELOPER+password biasa → Admin; DEVELOPER+password developer → halaman pembayaran menampilkan event demo VPS, Transfer manual aktif; 0 console error; overflow 0 (1280 & 390) |
+| Kebersihan VPS dev setelah uji | PASS | AdminUser 0, sesi 0, akun smoke 0, AuditLog 12 (dipertahankan) |
+| Root lint / typecheck / backend build | PASS | |
+| Root tests | PASS | frontend 21, backend 35 (termasuk integration ke `hipmi_padel_test`), contracts 2 = 58 |
+| Temuan & perbaikan | FIXED | tes "expired session cookie" bergantung jam dinding (jam palsu tetap 05:00Z; cookie jar supertest membuang cookie setelah 13:00 UTC) → jam palsu kini mulai dari waktu nyata |
+| Akun admin/developer dengan password privat owner | NOT_RUN | menunggu owner menjalankan `admin:create` interaktif |
+
+## 2026-12-06 — Claude Code: insiden login 500, kepatuhan AGENT_ACCESS.md, inventaris akses
+
+| Check | Result | Evidence/limitation |
+|---|---|---|
+| Diagnosis login 500 (owner) | ROOT CAUSE | SSH tunnel 127.0.0.1:15432 tertutup → Prisma P1001 DatabaseNotReachable. Akun `admin@dev.com` juga hanya ada di Laragon lokal, bukan di VPS dev |
+| Error DB tak terjangkau → 503 | PASS | tes baru `http-middleware`: P1001 → 503 `DATABASE_UNAVAILABLE`, Retry-After 30, tanpa host/port |
+| Tampilan error login baru | PASS | satu baris teks inline di atas tombol (tanpa kotak/ikon/judul), kedua field `aria-invalid`, fokus ke password, hilang saat mengetik; 1280 & 390 |
+| Preflight identitas (`current_database`, `current_user`) | PASS | unit: cocok lolos, DB/role lain atau kosong ditolak; nyata: seed ke Laragon dev mencetak `hipmi_padel_dev / hipmi_dev` |
+| Minimum password per target | PASS | unit: VPS dev 12, lokal 4 |
+| Root tests | PASS | frontend 21, backend 39, contracts 2 = 62 |
+| Inventaris akses | INFO | tunnel 15432 DOWN; Laragon 5433 UP; backend :4000 & frontend :3001 UP; preview publik 200 + noindex; GitHub origin sinkron (`main` = 13f690d); alias SSH `novara-vps-agent` dan key agent BELUM ADA |
+
+### 2026-12-06 — Cek ulang setelah owner membuka tunnel
+
+| Check | Result | Evidence |
+|---|---|---|
+| Tunnel 127.0.0.1:15432 | PASS | port terbuka |
+| `prisma migrate status` (VPS dev) | PASS | 2 migrasi (`init`, `admin_session_role`), "Database schema is up to date" |
+| Preflight identitas (read-only) | PASS | `novara_dev@novara_hipmi_dev` (vps-dev-tunnel) |
+| Isi data (read-only) | INFO | AdminUser = 0 akun; event 1; payment settings 1 |
+| Login `admin@dev.com` via backend | PASS (perilaku benar) | 401 `INVALID_CREDENTIALS` (bukan 500) — akun belum ada di VPS dev |
+
+### 2026-12-06 — Keputusan owner: minimum password 4 di semua target dev; akun dev di VPS dev
+
+| Check | Result | Evidence |
+|---|---|---|
+| `minimumPasswordLength` = 4 untuk local & VPS dev | PASS | `tests/database-target.test.ts` 11/11; eslint bersih |
+| `admin:create` ke VPS dev (izin tulis owner) | PASS | preflight `novara_dev@novara_hipmi_dev`; akun DEVELOPER `admin@dev.com` + password developer dibuat |
+| Login password akun → sesi ADMIN | PASS | 200, role ADMIN; `/admin/settings/payment` → 403 |
+| Login password developer → sesi DEVELOPER | PASS | 200, role DEVELOPER; `/admin/settings/payment` → 200 |
+
+### 2026-12-06 — SSH tunnel otomatis (`scripts/ensure-db-tunnel.ps1`)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Uji manual owner `ssh -N -T novara-db` + DBeaver | PASS | Connected (setelah perbaikan `authorized_keys` yang awalnya hanya prefix) |
+| Helper saat listener manual owner aktif | PASS | `existing` (listener ssh.exe `novara-db` diakui; tidak dimatikan) |
+| Helper tanpa listener | PASS | `started`, lalu `existing` |
+| Tunnel bertahan setelah pemanggil selesai | PASS | `prisma migrate status` di perintah terpisah: novara_hipmi_dev, 2 migrasi, up to date |
+| Backend ke DB via tunnel | PASS | login akun fiktif → 401 (bukan 503) |
+| Helper dari Git Bash | BLOCKED (policy) | `RemoteSigned`: "not digitally signed"; tidak di-bypass |
+
+## 2026-12-06 — F10-T01 Developer step-up re-auth
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/step-up.test.ts` (unit + HTTP) | PASS | 10/10: grant 5 menit & hanya hash tersimpan; password salah / akun tanpa credential ditolak; replay ditolak; kedaluwarsa ditolak; grant hilang/akun lain/IP lain/grant lama (superseded) ditolak; HTTP: 200 no-store + audit tanpa secret; 401 + audit; rate limit 429 + Retry-After + audit; anonim 401, sesi ADMIN 403 (juga akun DEVELOPER via password biasa), tanpa CSRF 403, origin asing 403; payload invalid 422 |
+| `tests/prisma-auth.integration.test.ts` (PostgreSQL `hipmi_padel_test`) | PASS | 4/4; grant tersimpan hash, grant lama dihanguskan, 5 konsumsi paralel → tepat 1 berhasil |
+| Root `npm run lint` / `npm run typecheck` | PASS | exit 0 |
+| Root `npm test` | PASS | frontend 21, backend 50 |
+| Uji langsung backend dev → VPS dev (tunnel via helper `existing`) | PASS | login developer → reauth salah 401, benar 200 (`payment-mode:change`, kedaluwarsa +5 menit); sesi ADMIN → 403. DB (read-only): grant `hash64=true`, audit `STEP_UP_FAILED`, `STEP_UP_GRANTED`, tanpa password |
+| UI dialog konfirmasi password | NOT_STARTED | dikerjakan bersama tombol simpan di F10-T02 |
+
+## 2026-12-06 — F10-T02 Payment mode settings
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/payment-mode-http.test.ts` | PASS | 4/4: header grant + IP hash diteruskan, 200 no-store; GET `changeAvailable: true`; anonim 401, sesi ADMIN (akun DEVELOPER via password biasa) 403, tanpa CSRF 403, alasan pendek/mode invalid 422 sebelum writer; error writer → 403/409 + audit `PAYMENT_MODE_CHANGE_REJECTED` tanpa token |
+| Integrasi PostgreSQL `hipmi_padel_test` | PASS | tanpa grant ditolak; versi salah → VERSION_CONFLICT dan grant tetap bisa dipakai (rollback); sukses v1→v2 + audit old/new/reason; replay ditolak; registrasi `modeSnapshot` & attempt MANUAL PENDING_VERIFICATION tidak berubah; 3 simpan paralel dengan satu grant → 1 berhasil (versi 3); Midtrans belum siap → MIDTRANS_NOT_READY; mode sama → MODE_UNCHANGED |
+| Root lint / typecheck / test | PASS | exit 0; frontend 21, backend 55 (Vitest dijalankan via PowerShell; dari Git Bash gagal karena cwd `c:` huruf kecil — masalah lama) |
+| Browser (Edge/Playwright) — backend nyata ke VPS dev | PASS | login developer → halaman tampil, Manual terpilih, Midtrans terkunci (merchant belum siap); screenshot 1280 & 390 |
+| Browser — API di-mock di level browser | PASS | pilih Midtrans → alasan kosong ditolak → isi alasan → dialog → password salah tampil "Password developer salah." → benar → PATCH body `{activeMode, expectedVersion, reason}` + header `x-step-up-token` → dialog tertutup, notifikasi sukses, data dimuat ulang; mobile 360 tombol bertumpuk penuh |
+| Perubahan mode nyata di VPS dev | NOT RUN | `midtransReady=false`; sengaja tidak diubah agar status kesiapan tidak dipalsukan |
+| Insiden | INFO | dev server frontend (Turbopack) berhenti "memory allocation failed"; dijalankan ulang, backend tidak terdampak |
+
+## 2026-12-06 — F09-T02 Guest list
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/guests.test.ts` (HTTP, repo memori) | PASS | 4/4: anonim 401; ADMIN tambah tamu (kode otomatis `TAMU-XXXXXX` / kode custom dinormalisasi), duplikat 409 + fieldErrors; no-store; audit tanpa nama; validasi 422, tanpa CSRF 403, SCANNER tidak bisa tambah (403) tapi bisa lihat; check-in wajib catatan identitas, ulang → 409 dengan waktu asli + audit duplikat; filter/cari; 404 tamu tidak ada; 422 id invalid; tanpa event → EVENT_NOT_CONFIGURED |
+| Integrasi PostgreSQL `hipmi_padel_test` | PASS | kode unik per event; 5 check-in paralel → 1 `checked-in`, 4 `already`, 1 baris `GuestAttendance`; filter pending & totals benar; pencarian kode |
+| Root lint / typecheck / test | PASS | frontend 22 (+ nav guest list), backend 60 |
+| Browser Edge — backend dev → VPS dev, sesi ADMIN (password akun biasa) | PASS | menu Guest list aktif; tambah tamu demo; kode duplikat DEMO-02 ditolak inline; check-in: catatan kosong ditolak, chip isi cepat, baris & statistik langsung "Hadir" (respons ~1,4 s lewat tunnel), notifikasi; filter Belum hadir kosong → "Semua tamu sudah hadir"; 1280 & 360 tanpa overflow horizontal |
+| API nyata check-in ganda | PASS | `409 ALREADY_CHECKED_IN` + waktu check-in asli |
+| Data yang ditulis ke VPS dev | INFO | 3 tamu berlabel "(demo)" (Tamu Demo Satu/Dua/Tiga, delegasi "Data uji — bukan tamu sungguhan"), ketiganya check-in. Dibiarkan sebagai contoh; hapus manual bila tidak diperlukan (DELETE di dev butuh persetujuan owner) |
+| Latensi | INFO | `GET /admin/guests` ~0,7–0,95 s lewat tunnel SSH (DB di VPS); UI menampilkan "Memperbarui…" dan menerapkan hasil check-in langsung |
+
+## 2026-12-06 — F08-T03 Pengaturan acara/kategori + F05-T01 kartu landing dari DB
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/event-settings.test.ts` | PASS | 7/7: `computeAvailability` (upcoming/open/full/closed, used>quota), `benefitKey`; publik DRAFT → `published:false` + cache 15 s, PUBLISHED → harga/kuota/state tanpa id; admin: anonim 401, SCANNER 403, ADMIN 200 no-store; validasi 422 (harga negatif/pecahan, kuota string, judul kosong, teamSize 1, benefit 1 huruf), tanpa CSRF 403; audit old/new; ganti status + audit; status invalid 422 |
+| Integrasi PostgreSQL `hipmi_padel_test` | PASS | slot terisi = CONFIRMED+NEEDS_REVIEW+PENDING belum kedaluwarsa (PENDING kedaluwarsa & CANCELLED tidak dihitung); kuota < terisi → QUOTA_BELOW_USED; editor usang → VERSION_CONFLICT; benefit dihapus → nonaktif; publikasi → Tournament `open` sisa 1, Fun Match `closed`; buka kategori harga 0 saat published → CATEGORY_INCOMPLETE; slot terakhir terisi → `full`; publikasi tanpa kategori dibuka → NOTHING_TO_PUBLISH |
+| Root lint / typecheck / test | PASS | frontend 23 (+ nav SCANNER), backend 68 |
+| Browser Edge — backend dev → VPS dev, sesi ADMIN | PASS | publikasi tanpa kategori dibuka ditolak; isi kedua kategori (data berlabel "Data uji"/"(contoh)") → publikasi → landing: "Pendaftaran dibuka", Rp 350.000 / Rp 150.000, kuota & sisa slot, benefit, "Nama 2 anggota tim", CTA "Daftar …"; tutup Fun Match → label admin "Pendaftaran ditutup", landing langsung "Pendaftaran ditutup" + CTA nonaktif, `/register/fun-match` "Pendaftaran ditutup"; kembalikan ke draft + kosongkan nilai → landing TBA/"Coming soon" |
+| Temuan & perbaikan | FIXED | cache landing 15 s (stale-while-revalidate) menampilkan status lama satu kunjungan → diganti `no-store`; editor remount setelah simpan menghilangkan fokus keyboard → sinkron di tempat |
+| Data VPS dev setelah uji | INFO | kembali DRAFT, kedua kategori harga 0 / kuota 0 / nonaktif / tanpa deskripsi & benefit aktif; `teamSize` Tournament kini 2 (sebelumnya kosong); audit `CATEGORY_UPDATED`/`EVENT_STATUS_CHANGED` uji tetap tersimpan |
+| `next build` | NOT RUN | dev server aktif memakai `.next`; landing kini dinamis (fetch `no-store`) di mode normal, tetap statis di Client Review Mode — perlu diverifikasi pada build berikutnya |
+
+## 2026-12-07 — F05-T02/T03/T04 Formulir pendaftaran, reservasi atomik, akses status privat
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/registrations.integration.test.ts` (PostgreSQL `hipmi_padel_test`) | PASS | 6/6: snapshot harga/mode server (field harga palsu diabaikan), hanya hash token tersimpan, anggota tim berurutan, attempt MANUAL PENDING_PAYMENT, hold 24 jam; kirim ganda → registrasi & token sama, key dipakai data lain → IDEMPOTENCY_MISMATCH; **slot terakhir: 6 permintaan paralel → 1 berhasil, 5 CATEGORY_FULL**; hold kedaluwarsa & CANCELLED melepas slot, status tampil EXPIRED; tolak kategori ditutup, jumlah pemain salah, lewat `registrationCloseAt`, sebelum `registrationOpenAt`, DRAFT, mode MIDTRANS (503) tanpa membuat baris; HTTP: cookie HttpOnly SameSite=Strict, `/me`, perangkat lain tanpa tautan 401, token salah 401, tautan benar 200, hapus akses 204, consent false 422, origin asing 403 |
+| `tests/event-settings.test.ts` | PASS | + periode pendaftaran (upcoming/closed/open) |
+| Vitest backend | INFO | `fileParallelism: false` (file integrasi berbagi DB test & aturan "acara terbaru") |
+| Root lint / typecheck / test | PASS | frontend 23, backend 75 |
+| Browser Edge — backend dev → VPS dev | PASS | 390: landing "Daftar Mini Tournament" → formulir; kirim kosong → 7 error + fokus ke kolom pertama yang salah; review (fokus ke judul langkah), consent wajib; sukses: REG-…, Rp 350.000, batas bayar, metode, tautan pribadi (token 43 karakter) + salin; `/tiket` via cookie; kuota 1 → kartu & `/register/tournament` "Slot penuh". 1280: Fun Match sukses Rp 175.000; perangkat lain tanpa akses → penjelasan; buka tautan → status, URL bersih `/tiket`; reload tetap (cookie); "Hapus akses" bertahan setelah reload; tautan palsu → "Tautan tidak valid"; tanpa overflow horizontal 390 |
+| API nyata kirim ganda | PASS | 201 lalu 200 dengan `publicRef` & token sama; `priceIdr: 1` diabaikan (175.000); key sama + email lain → 409 IDEMPOTENCY_MISMATCH |
+| Bug ditemukan & diperbaiki | FIXED | `/tiket`: Strict Mode menjalankan efek dua kali → token sudah dihapus dari URL sebelum pertukaran selesai → kini pertukaran dijalankan sekali (ref); tautan dibuka saat `/tiket` sudah terbuka hanya mengubah hash → kini ditangani `hashchange`; legend "Pemain" tertimpa hint → diperbaiki |
+| Data di VPS dev setelah uji | INFO | acara kembali DRAFT, kategori nonaktif harga 0; kuota = slot yang masih ditahan (Tournament 1, Fun Match 3). Tertinggal 4 registrasi uji PENDING (nama "Uji …", email `@example.test`), reservasi berakhir ±8 Des 2026 00.15–00.20 WIB; tidak dihapus (DELETE butuh persetujuan owner) |
+| Belum | NOT_STARTED | email konfirmasi/tautan (F07-T03 outbox) — peserta harus menyimpan tautan; instruksi rekening & unggah bukti (F06-T01/T02); job pelepasan reservasi (saat ini dihitung saat dibaca); `next build` |
+
+## 2026-12-07 (sesi 2) — Hapus tamu + F06 pembayaran manual (rekening, unggah bukti, verifikasi admin)
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/payments.integration.test.ts` (PostgreSQL test) | PASS | 4/4: hanya PNG/JPEG/PDF asli (teks & PDF berlabel PNG ditolak, tidak ada file tersimpan), nama file disanitasi, versi bukti + SUPERSEDED, slot ditahan; tanpa rekening valid / kedaluwarsa / token salah ditolak; tolak → hold ulang + alasan terlihat peserta → unggah ulang → **3 persetujuan paralel → 1 berhasil, 2 ALREADY_DECIDED**; bukti lama → PROOF_OUTDATED; outbox REJECTED+APPROVED; unggah setelah lunas → ALREADY_PAID; referensi mutasi sama untuk pembayaran lain → BANK_REFERENCE_USED; antrean & hitungan; HTTP: unggah via cookie 201, tipe salah 422, >5 MB 413, tanpa cookie 401, admin list/file (bytes identik, nosniff, no-store), peserta tidak bisa buka file (401), alasan pendek 422, approve → peserta CONFIRMED |
+| Hapus tamu | PASS | HTTP: SCANNER 403, tanpa CSRF 403, hapus 200 + audit tanpa nama, sudah check-in 409, hapus ulang 404; integrasi: check-in tetap, lainnya terhapus |
+| PUT /bank (HTTP) | PASS | ADMIN 403, nomor rekening invalid 422, header step-up diteruskan, penolakan diaudit |
+| Root lint / typecheck / test | PASS | frontend 23, backend 81 |
+| Browser Edge — VPS dev (sesi DEVELOPER) | PASS | rekening kosong → "Belum diisi"; validasi 3 error; password developer salah ditolak; benar → rekening tersimpan (data demo) |
+| Browser — peserta 390 + admin 1280 | PASS | instruksi transfer + salin nomor (tanpa spasi); file palsu `.png` ditolak server; unggah PNG → "sedang diverifikasi"; admin: antrean 1, gambar bukti termuat 480×300, alasan wajib, tolak; peserta melihat alasan → unggah PDF (v2); admin: riwayat v1/v2, referensi mutasi, setujui → tab Disetujui; peserta "Terkonfirmasi", bagian pembayaran hilang; tanpa overflow 390 |
+| Browser — hapus tamu | PASS | tamu sudah check-in tanpa tombol hapus; tambah "Tamu Salah Input (demo)" → hapus via dialog → hilang |
+| Insiden data dev | FIXED | skrip uji sempat menimpa pengaturan Fun Match milik owner (Rp150.000/kuota 20 → Rp175.000/40 "Data uji"); dipulihkan persis dari audit log. Rekening demo dikosongkan kembali (audit pemulihan, versi 2→3). Tersisa: registrasi uji `REG-7U4BKY23` (Fun Match, snapshot Rp175.000, CONFIRMED, 2 bukti) |
+| `next build` | NOT RUN | dev server aktif memakai `.next` |
+
+## 2026-12-07 (sesi 2b) — Keputusan owner: hapus tamu hadir, batalkan persetujuan, QRIS
+
+| Check | Result | Evidence |
+|---|---|---|
+| Hapus tamu sudah check-in | PASS | HTTP: tamu hadir terhapus 200, audit menyimpan `checkedInAt/checkedInBy` tanpa nama; integrasi: attendance ikut terhapus. Owner juga memakai fitur ini di VPS dev (4 tamu dihapus 10.25 WIB) |
+| Batalkan persetujuan | PASS | integrasi: PAID → REJECTED, registrasi PENDING + hold baru, bukti REJECTED "Persetujuan dibatalkan: …", referensi mutasi dilepas lalu dipakai lagi, audit 1 baris, pembatalan kedua → NOT_APPROVED, peserta unggah ulang → setujui lagi → CONFIRMED. Owner memakai di VPS dev (10.20 WIB, "dana ternyata belum masuk") |
+| QRIS (integrasi) | PASS | tanpa saluran → peserta tidak bisa unggah; QRIS palsu/PDF → QRIS_TYPE_INVALID; tanpa grant → STEP_UP_REQUIRED; QRIS saja → peserta bisa unggah; simpan rekening mempertahankan QRIS; ganti QRIS mempertahankan rekening + file lama terhapus; hapus QRIS → rekening tetap, file hilang; hapus lagi → QRIS_NOT_SET; 3 audit |
+| Root lint / typecheck / test | PASS | frontend 23, backend 83 |
+| Browser — developer QRIS (1280) | PASS | validasi 2 error; unggah gambar uji + nama merchant "(demo)" → konfirmasi password → pratinjau 370×370 tampil |
+| Browser — peserta (390) | PASS | tanpa saluran: "Instruksi pembayaran sedang disiapkan"; QRIS saja: kartu QRIS (tanpa tab), gambar termuat, unggah bukti OK; rekening+QRIS: tab "Transfer bank / QRIS" (default bank), klik & ArrowLeft berfungsi; gambar QRIS tanpa cookie → 404; tanpa overflow |
+| Data VPS dev setelah uji | INFO | dikembalikan: rekening & QRIS kosong (QRIS dihapus via API, rekening demo via skrip + audit), file QRIS uji terhapus. Registrasi uji `REG-P3V5626G` (Fun Match) — buktinya ditolak "Data uji agent (QRIS) — abaikan" agar antrean owner bersih |
+| `next build` | NOT RUN | dev server aktif |
+
+## 2026-12-07 (sesi 2c) — Langkah pembayaran di formulir pendaftaran (OWN-1207-9)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Browser Edge, formulir nyata (acara dari VPS dev) + API pendaftaran/status/unggah di-mock di browser (tanpa menulis DB) | PASS | langkah "Data · Periksa · Bayar · Selesai"; setelah kirim → langkah Bayar (fokus ke judul) berisi ringkasan, bagian Pembayaran, tautan pribadi; 390 rekening+QRIS: tab tampil, QRIS termuat, unggah → langkah Selesai "Bukti pembayaran terkirim." (fokus); 1280 rekening saja: tanpa tab, unggah → Selesai; 360 tanpa saluran: "Instruksi pembayaran sedang disiapkan", tanpa unggah; tanpa overflow horizontal |
+| lint / typecheck / tes frontend | PASS | exit 0; frontend 23 (backend tidak berubah; 83 lulus di sesi 2b) |
+
+## 2026-12-07 (sesi 2d) — Tiket QR (F07-T01/T02) + Tiket saya dengan nomor pendaftaran (OWN-1207-10)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Integrasi (PostgreSQL test) | PASS | persetujuan menerbitkan tepat 1 tiket; payload `HPT1.` + 43 karakter; DB hanya hash + ciphertext (token tidak tersimpan polos), tanpa email di view; outbox TICKET_DELIVERY; pembatalan → tiket REVOKED + QR tidak tersedia; setuju ulang → token baru, tetap 1 baris; lookup nomor+email benar → token sama, email/nomor salah → null; HTTP: `/me/ticket` 200 no-store setelah lunas, 404 sebelum; lookup email salah 401 LOOKUP_FAILED, nomor huruf kecil tanpa `REG-` + email huruf besar → 200 + cookie; format salah 422; 5 tebakan email untuk satu nomor → 429 |
+| Root lint / typecheck / test | PASS | frontend 23 (termasuk tes lockfile natives), backend 84 |
+| Dependensi baru | INFO | `qrcode@1.5.4` + `@types/qrcode@1.5.5` (dev). `npm install` gagal (bug npm arborist "reading 'location'" karena lockfile all-platform); dipasang via `--package-lock-only` lalu `npm install`. Lockfile: hanya penambahan (19 paket), tidak ada yang dihapus, 10 binary Linux tetap; 10 paket util pindah dev→prod (dependensi yargs dari qrcode) |
+| API nyata VPS dev (registrasi uji REG-P3V5626G) | PASS | email salah 401; nomor `p3v5626g` + email huruf besar → 200 PENDING, `ticket: null`; `/me` via cookie 200; `/me/ticket` 404 TICKET_NOT_AVAILABLE |
+| Browser (respons tiket di-mock, tanpa menulis DB) 390/1280 | PASS | form "Cek pendaftaran & tiket": 2 error saat kosong, input otomatis huruf besar, ketidakcocokan menampilkan pesan generik; sukses → kartu tiket di atas rincian; tombol Unduh QR (`tiket-REG-….png`) & Cetak; mode cetak hanya menampilkan tiket; tanpa overflow |
+| QR benar-benar terbaca | PASS | OpenCV `QRCodeDetector` membaca QR hasil render 390 & 1280 → sama persis dengan payload |
+
+## 2026-12-07 (sesi 2e) — F07-T03 pengirim email outbox
+
+| Check | Result | Evidence |
+|---|---|---|
+| `tests/email-transport.test.ts` | PASS | pratinjau file + gambar inline jadi data URI; allowlist (case-insensitive) mengirim sungguhan hanya ke alamat terdaftar; production menolak dev_outbox & SMTP tanpa kredensial, development jatuh ke pratinjau; deskripsi log tanpa user/password; galat disamarkan `[email]` |
+| Integrasi worker (PostgreSQL test) | PASS | dua worker paralel → konfirmasi pendaftaran terkirim 1×, tautan berisi token privat; penolakan yang sudah tidak berlaku → CANCELLED; kegagalan sementara → QUEUED attempts 1 + jadwal ulang; jatuh tempo → tiket terkirim dengan lampiran PNG `cid:ticket-qr`; alasan berisi `<script>` di-escape; percobaan ke-6 gagal → FAILED |
+| Root lint / typecheck / test | PASS | frontend 23, backend 89 |
+| Dependensi baru backend | INFO | `nodemailer@6.10.1`, `qrcode@1.5.4`, dev `@types/nodemailer`, `@types/qrcode`; lockfile via `--package-lock-only` (bug npm), lalu `npm install` root; tidak ada paket terhapus, 10 binary Linux tetap |
+| Dev server (VPS dev, mode pratinjau) | PASS | log "Email: pratinjau lokal"; antrean lama diproses jadi file pratinjau (tidak ada email terkirim) |
+| Visual email (Edge, 600 & 375) | PASS | desain baru menyerupai situs; QR termuat 480×480; tata letak mobile rapi |
+| Kirim SMTP sungguhan (Gmail owner, App Password di `.env` privat) | PASS (server) | backend dimuat ulang → log "SMTP smtp.gmail.com hanya untuk 1 alamat allowlist"; 2 email uji subjek "[UJI]" (tiket QR + bukti ditolak, dirender dari data dev tanpa menulis DB) diterima server SMTP Gmail (3,6 s & 2,4 s). Tampilan di kotak masuk menunggu konfirmasi owner |
+
+## 2026-12-07 (sesi 2f) — Undangan tamu QR via email (OWN-1207-11)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Migrasi aditif | PASS | dibuat via `prisma migrate diff` dari Laragon lokal (+CHECK constraint); diterapkan ke lokal dev, test, dan **VPS dev** (persetujuan owner) → "Database schema is up to date"; `prisma generate` |
+| Integrasi (PostgreSQL test) | PASS | tamu + email → token hash/terenkripsi + outbox GUEST_INVITATION; worker → email ke tamu dengan lampiran `cid:guest-qr`, nama di-escape, status SENT; kirim ulang alamat sama → QR sama, klik ganda saat antre → tidak dobel; alamat baru → antrean lama CANCELLED + QR baru; CHECK menolak baris outbox tanpa penerima; hapus tamu → outbox ikut terhapus |
+| HTTP (guests.test) | PASS | email invalid 422; email dinormalisasi; kirim ulang 200 (masih antre) / 202 (alamat baru); audit tanpa alamat; tanpa email 422; SCANNER 403; tamu hadir 409 |
+| Root lint / typecheck / test | PASS | frontend 23, backend 91 (satu run sempat gagal "Deriving bits failed" = scrypt kehabisan memori saat RAM bebas 0,5 GB; diulang → 91/91) |
+| Browser VPS dev (1280/360) | PASS | form tambah tamu punya kolom email (invalid ditolak); status "Undangan dijadwalkan" → "Undangan terkirim"; tombol amplop membuka dialog kirim ulang; tanpa overflow 360 |
+| Kirim nyata | PASS | alamat uji yang diketik agent tidak cocok dengan allowlist `.env` (owner memakai alamat berbeda 21 karakter) → hanya pratinjau (pengaman bekerja); UI kini menandai "Pratinjau saja (tidak terkirim)". Kirim ulang ke alamat allowlist → `SENT`, `previewOnly: false` (lewat Gmail) |
+| Temuan lingkungan | INFO | dua proses `tsx watch` backend berjalan bersamaan (PID 209740 dari agent 09.35, PID 253936 sejak 09.42 asal tidak diketahui) → `EADDRINUSE` saat reload & memori tinggi; tidak dimatikan agent |
+| Data VPS dev | INFO | tamu uji "Tamu Uji Undangan (demo)" (TAMU-8Z7B8W) ditinggalkan untuk dicoba owner |
+
+## 2026-12-07 (sesi 2g) — Scanner check-in (F09-T01) + Peserta (F08-T02)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Integrasi `tests/check-in.integration.test.ts` (PostgreSQL test) | PASS 6/6 | parsing kode; 4 confirm bersamaan → tepat 1 kehadiran, sisanya ALREADY_CHECKED_IN (petugas asli); tiket yang sudah hadir tidak bisa dibatalkan persetujuannya; QR dibatalkan → TICKET_REVOKED; belum bayar → NOT_PAID; kode acak → NOT_FOUND; nomor diketik wajib catatan identitas; QR lama setelah check-in manual → ALREADY; tamu via QR/kode → wajib catatan, sekali hadir; Peserta: stage, filter, statistik/kuota, cari nama pemain, detail, kirim ulang tidak dobel; HTTP: tanpa sesi 401, SCANNER scan/confirm 200/201/409/404 + 3 audit, SCANNER ke Peserta 403, ADMIN list/detail/404/422/kirim ulang |
+| Backend typecheck / lint / test | PASS | `tsc --noEmit` (src+tests), `eslint src tests`, vitest 14 file / 97 tes |
+| Frontend typecheck / lint / test | PASS | `tsc --noEmit`, `eslint src tests`, vitest 24 tes (tambah tes menu Scanner/Peserta) |
+| Browser VPS dev (Edge, 1280/390/360) | PASS | Peserta: statistik 9/0/1/0, bar kuota, filter Lunas = 1, dialog detail; Scanner: lookup REG-7U4BKY23 → "Belum lunas", kode acak → "Kode tidak dikenal", tamu uji → kartu "Siap check-in" + validasi catatan kosong (dibatalkan, tidak dicatat); tanpa overflow 360/390; tanpa error konsol |
+| Kamera nyata | NOT VERIFIED | tidak ada kamera/QR fisik di sesi agent; jalur decode (BarcodeDetector/jsQR) belum diuji dengan perangkat. Perlu uji owner di HP lewat HTTPS/localhost |
+| `next build` | NOT RUN | dev server memakai `.next` |
+| Balik kamera (tambahan) | PARTIAL | Edge kamera palsu 360 px: kamera menyala, "Mencari QR…", matikan kamera melepas stream, tanpa overflow/error; tombol balik tidak tampil karena perangkat uji hanya punya 1 kamera (sesuai desain) — perpindahan depan/belakang belum diuji di HP nyata |
+
+## 2026-12-07 (sesi 2h) — Menu admin Tiket + balik kamera scanner
+
+| Check | Result | Evidence |
+|---|---|---|
+| Integrasi tiket (PostgreSQL test) | PASS 2/2 | status email SENT/PREVIEW/FAILED + statistik (pratinjau tidak dihitung terkirim); filter belum terkirim & cari; terbit ulang → QR baru, QR lama NOT_FOUND di scanner, QR baru READY, email antre dibatalkan + 1 TICKET_DELIVERY, tetap 1 tiket; setelah check-in → ditolak dan tidak dihitung belum terkirim; tiket dibatalkan → resend/reissue ditolak; HTTP: SCANNER 403, alasan pendek 422, audit `TICKET_REISSUED`, resend saat antre `queued:false`, ID asing 404 |
+| Backend / frontend | PASS | backend 14 file / 99 tes, frontend 24 tes; tsc + eslint bersih |
+| Browser VPS dev (1280/390) | PASS | 1 tiket (REG-Q7HAGVQR, sudah check-in oleh owner): "Pratinjau lokal" + "Hadir", tombol Terbitkan ulang tersembunyi, tidak ada peringatan; filter Belum terkirim kosong; tanpa overflow/error. Kirim ulang/terbit ulang tidak dijalankan di VPS dev (akan mengirim email sungguhan ke data owner) |
+| Balik kamera | PARTIAL | kamera palsu Edge: nyala/mati benar; tombol balik tidak tampil karena hanya 1 kamera — perlu uji di HP |
+
+## 2026-12-07 (sesi 2i) — Ringkasan admin (F08-T01)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Integrasi dashboard (PostgreSQL test) | PASS | pendapatan hanya PAID (150.000), menunggu 350.000/1 + waktu terlama; registrasi 3/1/1/1; kuota per kategori (lunas/ditahan/sisa) sama dengan menu Peserta; kehadiran peserta 1/1, tamu 1/2; scope door tanpa uang/email; HTTP SCANNER → door, ADMIN → full, tanpa sesi 401, no-store |
+| Backend / frontend | PASS | backend 14 file / 100 tes, frontend 24 tes; tsc + eslint bersih |
+| Browser VPS dev (1280/390) | PASS | kartu acara (DEMO, TBA, Dipublikasikan, manual), "Semua beres", Rp 150.000 terverifikasi, kuota 2/10 & 7/20, kehadiran 1/1 & 0/1, 5 pendaftar terbaru; tanpa overflow/error |
+
+## 2026-12-07 (sesi 2j) — Benefit bersama + prizepool (OWN-1207-2)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Unit/HTTP event settings | PASS | `readEventExtras` (JSON + fallback), `PATCH /extras` validasi 422, CSRF 403, audit `EVENT_EXTRAS_UPDATED`, prize hanya TOURNAMENT di view publik |
+| Integrasi (PostgreSQL test) | PASS | benefit sama di kedua kategori dengan urutan input, `notice` lama di `publishedContent` tetap ada, VERSION_CONFLICT untuk `updatedAt` usang, benefit dihapus = nonaktif di semua kategori |
+| Backend / frontend | PASS | backend 14 file / 102 tes, frontend 24 tes; tsc + eslint bersih |
+| Browser VPS dev (Edge 1280/360) | PASS | simpan via UI admin → notifikasi sukses; kartu Mini Tournament: prizepool + 4 benefit; Fun Match: 4 benefit tanpa prizepool; aside `/register/tournament` menampilkan prizepool; tanpa overflow/error console |
+
+## 2026-12-07 (sesi 2k) — Jadwal acara + countdown (OWN-1207-12)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Unit/HTTP | PASS | `readSchedule` (endsAt/confirmed butuh start, venue kosong = null), `scheduleText` "Sabtu, 12 Desember 2026 · 15.00–21.00 WIB", `PATCH /schedule` 422 (format, end ≤ start, end tanpa start, final tanpa tanggal, venue >120), audit, jadwal tampil di view publik DRAFT |
+| Integrasi (PostgreSQL test) | PASS | simpan jadwal → kolom + `publishedContent.schedule`, kunci lain tetap, VERSION_CONFLICT; email tiket berisi "Jadwal acara" & teks "Jadwal: TBA. Venue: TBA." untuk acara tanpa tanggal |
+| Frontend unit | PASS | konversi input WIB ↔ ISO +07:00, format Jakarta (`12.12.2026`, `15.00–21.00 WIB`) |
+| Backend / frontend | PASS | backend 14 file / 104 tes, frontend 26 tes; tsc + eslint bersih |
+| Browser VPS dev (Edge 1280/390/360) | PASS | hero/band/section "Save the date" menampilkan 12 Des 2026 15.00–21.00 WIB + "Jadwal dapat berubah", countdown berjalan (juga dengan reduced motion), kartu Fun Match Rp 175.000; tanpa overflow/error console |
+| E-ticket & email di browser/inbox | NOT VERIFIED | belum ada registrasi uji ber-tiket di dev yang boleh dipakai (data owner tidak dikirimi ulang) |
+
+## 2026-12-07 (sesi 2l) — Technical meeting + rename BREAK THE COURT: VOLUME 1
+
+| Check | Result | Evidence |
+|---|---|---|
+| Unit/integrasi | PASS | `scheduleText().meeting` "Jumat, 11 Desember 2026 · 19.00 WIB"; email tiket memuat "Technical meeting"; `PATCH /schedule` menyimpan & mengaudit `title`, 422 untuk nama < 3 karakter |
+| Backend / frontend | PASS | backend 14 file / 104 tes, frontend 26 tes; tsc + eslint bersih |
+| Browser VPS dev (Edge 1280/360) | PASS | hero "BREAK THE COURT: VOLUME 1", judul tab "Break the Court: Volume 1 · HIPMI PT UNJ × Novara", section tanggal 2×2 dengan technical meeting, FAQ, eyebrow halaman daftar; tanpa overflow/error |
+| E-ticket & email di inbox | NOT VERIFIED | belum ada registrasi uji ber-tiket |

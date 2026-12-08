@@ -63,4 +63,21 @@ describe("HTTP middleware", () => {
     const body = response.body as { error: { code: string } };
     expect(body.error.code).toBe("PAYLOAD_TOO_LARGE");
   });
+
+  it("maps an unreachable database to 503 DATABASE_UNAVAILABLE without leaking details", async () => {
+    const app = express();
+    app.use((request, _response, next) => {
+      (request as unknown as { log: { error: () => void } }).log = { error: () => undefined };
+      next();
+    });
+    app.get("/db", () => {
+      throw Object.assign(new Error("Can't reach database server at 127.0.0.1:15432"), { code: "P1001", name: "PrismaClientKnownRequestError" });
+    });
+    app.use(errorHandler);
+    const response = await request(app).get("/db");
+    expect(response.status).toBe(503);
+    expect(response.headers["retry-after"]).toBe("30");
+    expect((response.body as { error: { code: string } }).error.code).toBe("DATABASE_UNAVAILABLE");
+    expect(JSON.stringify(response.body)).not.toContain("15432");
+  });
 });

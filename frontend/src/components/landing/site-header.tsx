@@ -4,6 +4,8 @@ import { Menu, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { EVENT_NAME, PRESENTER_LOGOS } from "@/lib/brand";
+import { BrandLogos } from "./brand-logos";
 
 const navItems = [
   { href: "/#about", label: "Tentang" },
@@ -13,13 +15,13 @@ const navItems = [
   { href: "/tiket", label: "Tiket Saya" }
 ] as const;
 
-export function Wordmark() {
+export function Wordmark({ surface = "light" }: { surface?: "light" | "dark" }) {
   return (
-    <Link className="wordmark" href="/" aria-label="HIPMI Padel, halaman utama">
-      <span className="wordmark-mark" aria-hidden="true" />
-      <span className="wordmark-text">
-        HIPMI PADEL
-        <small>PT UNJ / 2026</small>
+    <Link className="wordmark" href="/" aria-label={`${EVENT_NAME}, halaman utama`}>
+      <BrandLogos logos={PRESENTER_LOGOS} surface={surface} className="wordmark-logos" />
+      <span className="wordmark-text" aria-hidden="true">
+        <span className="wordmark-name">{EVENT_NAME}</span>
+        <small>HIPMI PT UNJ / 2026</small>
       </span>
     </Link>
   );
