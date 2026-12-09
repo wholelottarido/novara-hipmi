@@ -88,6 +88,7 @@ Fakta resmi dari poster (menggantikan nilai TBA terkait; tetap dapat diubah lewa
 | OWN-1209-1 | Slot hanya terpakai setelah bukti diunggah / lunas (keputusan owner 2026-12-09) | F05-T02 | Pendaftar yang belum unggah bukti tidak memakan kuota; slot terpakai = CONFIRMED + menunggu verifikasi; unggah bukti ditolak bila kuota penuh (dengan lock); counter publik + admin memakai aturan yang sama; tes slot terakhir bersamaan | DONE |
 | OWN-1209-2 | Email notifikasi panitia setiap bukti transfer diunggah (keputusan owner 2026-12-09) | F07-T03 | Penerima dari env `ADMIN_NOTIFY_EMAILS` (tidak di Git); 1 email per unggahan (idempotent), lewat outbox; isi tanpa file bukti; link ke menu Pembayaran | DONE |
 | OWN-1209-3 | Batalkan (undo) check-in yang salah, peserta dan tamu (keputusan owner 2026-12-09) | F09-T01 | ADMIN/DEVELOPER kapan saja; SCANNER hanya check-in miliknya ≤ 5 menit; alasan wajib; ditolak bila benefit sudah diambil; audit `CHECK_IN_UNDONE` (waktu + petugas asli); tanpa migration; tes peran/batas waktu/benefit/race | DONE |
+| OWN-1209-4 | Script reset semua data peserta & tamu sebelum launch (keputusan owner 2026-12-09) | F08-T02 | Pratinjau default tanpa data pribadi; hapus hanya dengan `PURGE_EXECUTE=1` + frasa berisi jumlah; satu transaksi berkunci, batal bila data berubah; audit log disimpan + satu baris `PARTICIPANT_DATA_PURGED`; file bukti dihapus setelah commit; DB dev bersama ditolak; tanpa migration | DONE (kode + tes; dijalankan owner di production) |
 
 ## Locked implementation decisions
 
@@ -184,6 +185,27 @@ Keputusan owner 2026-12-09: admin + scanner 5 menit; berlaku untuk peserta dan t
 2. Dalam satu transaksi dengan lock baris Ticket/Guest: hapus baris `Attendance`/`GuestAttendance`. 409 `NOT_CHECKED_IN`, 409 `BENEFIT_TAKEN` (ada `BenefitRedemption`), 403 `UNDO_NOT_ALLOWED` (SCANNER bukan pencatat atau lewat 5 menit), 404 `NOT_FOUND`. Audit `CHECK_IN_UNDONE` berisi waktu + petugas asli dan alasan.
 3. UI: scanner (tombol "Batalkan check-in" di kartu "Masuk" dan kartu "Sudah check-in" bila diizinkan), panel Peserta (Tindakan admin) dan Guest list (baris tamu hadir). Setelah dibatalkan, peserta/tamu bisa di-scan ulang.
 4. Tanpa migration. Tes: admin undo → scan ulang READY; scanner milik sendiri ≤ 5 menit OK, milik orang lain / > 5 menit 403; benefit → 409; belum check-in → 409; batal peserta setelah undo diizinkan.
+
+### OWN-1209-4 — Reset data peserta & tamu sebelum launch (script CLI)
+
+Keputusan owner 2026-12-09:
+- Hapus **semua** pendaftaran (termasuk yang lunas) dan **semua** tamu.
+- **Simpan** audit log.
+- Dijalankan owner dari Console backend setelah backup. Agent tidak mengakses DB production.
+
+Rincian:
+1. `npm run purge:participants -w backend` (`backend/prisma/purge-participants.ts`; logika di `src/infrastructure/participant-purge.ts`).
+   - **Pratinjau secara default:** jumlah per tabel plus daftar no. registrasi/kategori/status, tanpa nama/email/WA.
+   - **Menghapus** hanya dengan `PURGE_EXECUTE=1` plus frasa `HAPUS <n> PESERTA <m> TAMU`.
+2. **Target:** production (`HIPMI_ALLOW_PRODUCTION_DB=1`) atau DB lokal disposable. DB dev VPS bersama ditolak.
+3. **Satu transaksi:**
+   - lock tabel Registration/PaymentAttempt/PaymentProof/Guest;
+   - hitung ulang; batal bila data berubah sejak pratinjau;
+   - hapus anak → induk;
+   - pastikan semua nol;
+   - tulis audit `PARTICIPANT_DATA_PURGED` (hanya jumlah).
+   File bukti (`proofs/`, `follows/`) dihapus setelah commit. QRIS, admin, acara, kategori, pengaturan pembayaran, dan audit log tidak disentuh.
+4. **Tes:** semua data peserta/tamu terhapus, konfigurasi + audit tetap, pratinjau tanpa data pribadi, data berubah → ditolak tanpa menghapus.
 
 ### Urutan yang disarankan
 OWN-1208-1 (batalkan/hapus) → OWN-1209-1 (kuota) → OWN-1209-2 (notifikasi) → OWN-1208-2 (laporan, memakai aturan kuota baru). Deploy: backend (+ migration OWN-1209-2 oleh owner) lalu frontend.

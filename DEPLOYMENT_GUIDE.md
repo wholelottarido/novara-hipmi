@@ -245,6 +245,28 @@ Lalu Deploy ulang. File berada di `/tmp` container EasyPanel: hilang bila contai
 
 Terulang lagi ±1 jam kemudian (ID container EasyPanel berganti `9687aae381f3` → `549ca4b67767`: container dibuat ulang, `/tmp` kosong). Owner menyimpan binary di `/root/mise/bin/mise` (dari `/root/mise-musl.tar.gz`) dan script `/root/fix-mise.sh` (cari container `easypanel.1`, `docker cp` ke `/tmp/railpack/mise/mise-2026.1.3`, `chmod +x`, `--version`). Bila error mise muncul: jalankan `/root/fix-mise.sh`, lalu Deploy. Perbaikan permanen belum ditentukan.
 
+**Terulang 2026-12-09** (rilis OWN-1208/1209). Kronologi (jam server WIB = UTC+7):
+- 04:42 UTC: build `frontend` macet kuning di langkah `copy / /app`.
+- ±04:49 UTC: semua container restart serentak (`easypanel`, `traefik`, `frontend`, `backend`, `postgres`), sementara `dockerd` sendiri tidak ikut restart. Dugaannya: EasyPanel melakukan restart/update.
+- Setelah itu, setiap deploy gagal di tahap persiapan dengan error `fork/exec /tmp/railpack/mise/mise-2026.1.3: no such file or directory`. File-nya sebenarnya ada (±78 MB), tetapi Railpack mengunduh varian **glibc**, sedangkan container EasyPanel berbasis **Alpine (musl)**.
+- Yang tidak membantu: menghapus folder cache (Railpack mengunduh varian glibc lagi) dan memasang `gcompat` (muncul `Error relocating ...: __res_init: symbol not found`; paket itu sudah dicopot lagi).
+- Perbaikan yang berhasil (owner, di VPS):
+
+```sh
+C=$(docker ps --format '{{.Names}}' | grep '^easypanel\.1\.')
+docker exec $C sh -c 'cd /tmp/railpack/mise \
+ && wget -qO mise-musl https://github.com/jdx/mise/releases/download/v2026.1.3/mise-v2026.1.3-linux-x64-musl \
+ && echo "408125218fbac0d5e6bc4851b8886db2141f6dbaf336b21d0e955b843386c1d7  mise-musl" | sha256sum -c - \
+ && chmod 755 mise-musl && mv mise-musl mise-2026.1.3 && ./mise-2026.1.3 --version'
+```
+
+Checksum di atas berasal dari `SHASUMS256.txt` rilis resmi `jdx/mise` v2026.1.3. Perintah `--version` harus mencetak `2026.1.3 linux-x64`. Abaikan saran `mise self-update`: Railpack 0.17.1 mencari nama file persis `mise-2026.1.3`. Setelah perbaikan ini, build frontend lolos (Next.js compiled, 17 halaman).
+
+Pelajaran:
+- Sebelum deploy, pastikan tidak ada build lain yang sedang berjalan.
+- Bila error `mise` muncul, langsung jalankan `/root/fix-mise.sh` atau perintah di atas. Jangan mengulang Deploy berkali-kali.
+- RAM host sempit (sisa ±250–400 MB, swap terpakai ±1 GB). Deploy satu service dalam satu waktu.
+
 ## Troubleshooting
 
 | Gejala | Penyebab umum | Tindakan |
@@ -580,7 +602,40 @@ Console EasyPanel berjalan di container yang sedang aktif, jadi `db:deploy` baru
    - Scanner: check-in TEST lalu "Batalkan check-in".
    - Sisa slot di halaman pembayaran sesuai: pendaftar yang belum unggah bukti tidak lagi memakan kuota.
 
+Progres aktual (2026-12-09):
+- Langkah 1–4 selesai: backend versi baru terdeploy dan migration production diterapkan.
+- Langkah 6: build frontend sempat gagal karena Railpack/`mise` (lihat "Catatan sementara: Mise di container EasyPanel"). Setelah perbaikan musl, build frontend lolos pukul 06:29 UTC. Status akhir deploy (hijau) dan langkah 5 (`ADMIN_NOTIFY_EMAILS` + deploy ulang backend) masih menunggu konfirmasi owner.
+
 Rollback: migration tidak perlu dibatalkan. Sebelum notifikasi pertama tercatat (langkah 5), cukup deploy ulang commit sebelumnya. Setelah itu, kode lama bisa gagal membaca baris outbox `ADMIN_PAYMENT_NOTIFICATION`; konsultasikan dulu sebelum rollback.
+
+## Reset data peserta & tamu sebelum launch (OWN-1209-4)
+
+Script ini menghapus **semua** data berikut:
+- pendaftaran, termasuk yang sudah lunas, beserta anggota tim, bukti follow, pembayaran + bukti transfer, tiket, dan check-in;
+- penukaran benefit;
+- seluruh antrean/riwayat email;
+- tamu + check-in tamu;
+- webhook pembayaran.
+
+Yang tetap aman: akun admin, pengaturan acara/jadwal/kategori/harga, metode pembayaran + QRIS, dan audit log. Script menambah satu baris audit `PARTICIPANT_DATA_PURGED` berisi jumlah data yang dihapus. Tidak ada migration.
+
+Langkah (owner, dari **Console service `backend`**; role runtime cukup, password tidak perlu diketik):
+1. Pastikan backend versi yang berisi script ini sudah terdeploy.
+2. Buat backup `novara_hipmi` (Langkah 2). Backup DB **tidak** mencakup file bukti di folder upload.
+3. Opsional: tutup pendaftaran sementara di Pengaturan acara. Jika ada pendaftaran baru di tengah proses, script membatalkan diri tanpa menghapus apa pun.
+4. Pratinjau (tidak mengubah apa pun):
+   ```sh
+   HIPMI_ALLOW_PRODUCTION_DB=1 npm run purge:participants -w backend
+   ```
+   Periksa jumlah dan daftar no. registrasi, lalu cocokkan dengan menu Peserta.
+5. Hapus:
+   ```sh
+   HIPMI_ALLOW_PRODUCTION_DB=1 PURGE_EXECUTE=1 npm run purge:participants -w backend
+   ```
+   Ketik persis frasa yang ditampilkan, misalnya `HAPUS 7 PESERTA 2 TAMU`. Hasil yang diharapkan: `Selesai: data peserta dan tamu dihapus; x/x file bukti dihapus ...`.
+6. Cek panel admin: Peserta, Pembayaran, Tiket, Guest list, dan Laporan kosong; pengaturan acara dan harga tetap.
+
+Jika Console tidak interaktif, tambahkan `PURGE_CONFIRM="HAPUS <n> PESERTA <m> TAMU"`. Alasan audit bawaan bisa diganti lewat `PURGE_REASON="..."`.
 
 ## Catatan backend untuk launch (dicatat 2026-12-07, belum dideploy)
 

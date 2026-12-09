@@ -10,7 +10,17 @@
 
 - Selesai di kode + tes (belum di-push/deploy): OWN-1209-3 undo check-in peserta & tamu (admin kapan saja, scanner 5 menit untuk miliknya, ditolak bila benefit diambil; tanpa migration), banner `header.jpeg` di laporan, OWN-1208-1 batalkan/hapus permanen terbatas peserta, OWN-1208-3 email konfirmasi dengan no. registrasi, OWN-1209-1 slot dihitung saat bukti diunggah/lunas, OWN-1209-2 email notifikasi panitia saat bukti masuk (env `ADMIN_NOTIFY_EMAILS`), OWN-1208-2 menu Laporan (`/admin/reports`, cetak/PDF + CSV), catatan cek folder Spam.
 - Tes terakhir: backend 121/121 (16 file, DB test lokal 5433), frontend vitest 29/29, `npm run lint` + tsc OK, `build:backend` + `build:frontend` OK.
-- Migration baru `20261209020000_admin_payment_notification` (enum `EmailKind`): sudah di DB test lokal dan DB dev VPS (2026-12-09); production dijalankan owner (`db:deploy`) dari Console backend SETELAH backend baru terdeploy dengan `ADMIN_NOTIFY_EMAILS` masih kosong; env diisi setelah migration (DEPLOYMENT_GUIDE "Rilis 2026-12-09").
+- Migration baru `20261209020000_admin_payment_notification` (enum `EmailKind`): sudah di DB test lokal dan DB dev VPS (2026-12-09); production SUDAH diterapkan 2026-12-09 (owner, `db:deploy` via Console backend, schema up to date; password role `ridho` direset owner, tidak dicatat). Sisa rilis: isi `ADMIN_NOTIFY_EMAILS` → deploy ulang backend → deploy frontend → verifikasi (DEPLOYMENT_GUIDE "Rilis 2026-12-09" langkah 5–7).
+- Deploy production 2026-12-09:
+  - Backend baru sudah terdeploy, migration production sudah diterapkan.
+  - Frontend sempat gagal: build 04:42 UTC macet karena restart serentak semua container, lalu Railpack mengunduh `mise` varian glibc ke container EasyPanel yang berbasis Alpine.
+  - Owner mengganti binary `mise` dengan varian musl (checksum diverifikasi), lalu build frontend lolos 06:29 UTC. Detail di DEPLOYMENT_GUIDE "Catatan sementara: Mise".
+  - Belum dikonfirmasi owner: deploy frontend hijau, `ADMIN_NOTIFY_EMAILS` diisi + backend dideploy ulang, verifikasi production.
+- OWN-1209-4 DONE di kode (belum di-push/deploy): `npm run purge:participants -w backend` reset semua peserta + tamu sebelum launch.
+  - Keputusan owner: termasuk yang lunas; audit log disimpan.
+  - Pratinjau secara default; hapus hanya dengan `PURGE_EXECUTE=1` + frasa jumlah.
+  - Tes 123/123, lint + tsc OK.
+  - Cara pakai: DEPLOYMENT_GUIDE "Reset data peserta & tamu sebelum launch". Dijalankan owner setelah backup; ikut deploy backend yang sama dengan pengisian `ADMIN_NOTIFY_EMAILS`.
 - Tunnel dev pulih 2026-12-09 (IP postgres 172.18.0.5 di VPS + `~/.ssh/config`; helper `started`, Prisma terhubung ke `novara_hipmi_dev`). Migration `20261209020000_admin_payment_notification` diterapkan ke DB dev 2026-12-09 (izin owner); schema dev up to date.
 - Batasan: penukaran benefit belum punya alur/UI, jadi rekap benefit di laporan kosong sampai fitur itu ada.
 - Tindakan berikutnya: owner commit/push → tambah `ADMIN_NOTIFY_EMAILS` di env backend EasyPanel → `db:deploy` production → deploy backend → deploy frontend → uji pendaftaran (TEST) + unggah bukti + cek email panitia, lalu hapus data uji lewat fitur OWN-1208-1.
