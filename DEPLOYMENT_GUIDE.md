@@ -353,7 +353,7 @@ ADMIN_NOTIFY_EMAILS=<email panitia 1>,<email panitia 2>
 | `FRONTEND_ORIGIN` / `PUBLIC_SITE_URL` | URL publik frontend (`https://`, tanpa garis miring akhir). Dipakai untuk CSRF/origin check dan link di email. Ubah saat domain final ada. |
 | `TRUST_PROXY_HOPS=1` | Satu reverse proxy (Traefik EasyPanel); rate limit dan cookie `secure` membaca IP/proto dari proxy. |
 | `EMAIL_*` / `SMTP_*` | `EMAIL_DEV_ALLOWLIST` diabaikan di production: email **sungguhan** terkirim ke peserta. Gmail memakai App Password. |
-| `ADMIN_NOTIFY_EMAILS` | (OWN-1209-2) Email panitia, dipisah koma, yang menerima notifikasi "Bukti transfer masuk" setiap peserta mengunggah bukti. Kosong = tanpa notifikasi. Butuh migration `20261209020000_admin_payment_notification` (`db:deploy`) sebelum backend baru jalan. |
+| `ADMIN_NOTIFY_EMAILS` | (OWN-1209-2) Email panitia, dipisah koma, yang menerima notifikasi "Bukti transfer masuk" setiap peserta mengunggah bukti. Kosong = tanpa notifikasi. Butuh migration `20261209020000_admin_payment_notification`; isi env ini **setelah** `db:deploy` selesai (lihat "Rilis 2026-12-09"). |
 | `REGISTRATION_HOLD_HOURS`, `PARTICIPANT_SESSION_DAYS` | Kebijakan sementara, konfirmasi panitia. Batas waktu bayar tidak lagi menahan slot (OWN-1209-1); slot terpakai saat bukti diunggah. |
 
 Jangan isi `TEST_DATABASE_URL`, `HIPMI_ALLOW_PRODUCTION_DB`, `MIDTRANS_*` atau password admin di environment service.
@@ -561,6 +561,26 @@ Pengaman di server: hak `CONNECT` per role (Langkah 1b). Data tidak pernah disal
 - Domain/HTTPS, email pengirim, kesiapan merchant Midtrans dan callback URL.
 - Firewall, swap/kapasitas, jadwal backup dan bukti restore.
 - Fallback check-in mobile saat jaringan putus.
+
+## Rilis 2026-12-09 (OWN-1208, OWN-1209) — urutan deploy
+
+Isi rilis: batal/hapus peserta, slot dihitung saat bukti diunggah, notifikasi panitia saat bukti masuk, menu Laporan (cetak/PDF + CSV, banner kop), undo check-in, catatan cek Spam. Satu migration: `20261209020000_admin_payment_notification` (hanya menambah nilai enum `EmailKind`).
+
+Console EasyPanel berjalan di container yang sedang aktif, jadi `db:deploy` baru melihat file migration ini setelah backend versi baru terdeploy. Karena itu `ADMIN_NOTIFY_EMAILS` dibiarkan kosong sampai migration selesai: tanpa env itu backend baru tidak pernah menulis nilai enum baru, sehingga aman berjalan beberapa menit sebelum migration.
+
+1. [ ] Semua perubahan sudah di-commit dan di-push ke `main`.
+2. [ ] Backup `novara_hipmi` (Langkah 2).
+3. [ ] Service `backend`: pastikan `ADMIN_NOTIFY_EMAILS` belum diisi → **Deploy**. Log: `Backend listening on port 4000.`
+4. [ ] Console `backend`: perintah Langkah 4 (`db:status` → `db:deploy` → `db:status`). Hasil: migration `20261209020000_admin_payment_notification` diterapkan, *Database schema is up to date*.
+5. [ ] Environment `backend`: isi `ADMIN_NOTIFY_EMAILS` (dua email panitia, dipisah koma) → Save → **Deploy** ulang backend.
+6. [ ] Service `frontend` → **Deploy**.
+7. [ ] Verifikasi (pakai data berlabel TEST, lalu hapus lewat Peserta → Tindakan admin → Hapus permanen):
+   - `/api/v1/health` sukses, login admin, menu **Laporan** muncul dan bisa dicetak / unduh CSV.
+   - Daftar TEST → email konfirmasi memuat no. registrasi. Unggah bukti → email "Bukti transfer masuk" sampai ke kedua alamat panitia (cek Spam).
+   - Scanner: check-in TEST lalu "Batalkan check-in".
+   - Sisa slot di halaman pembayaran sesuai: pendaftar yang belum unggah bukti tidak lagi memakan kuota.
+
+Rollback: migration tidak perlu dibatalkan. Sebelum notifikasi pertama tercatat (langkah 5), cukup deploy ulang commit sebelumnya. Setelah itu, kode lama bisa gagal membaca baris outbox `ADMIN_PAYMENT_NOTIFICATION`; konsultasikan dulu sebelum rollback.
 
 ## Catatan backend untuk launch (dicatat 2026-12-07, belum dideploy)
 

@@ -52,7 +52,7 @@ type ActionFacts = {
 export function adminActionsOf(row: ActionFacts): ParticipantDetailView["actions"] {
   let cancelBlockedReason: string | null = null;
   if (row.status === "CANCELLED") cancelBlockedReason = "Pendaftaran ini sudah dibatalkan.";
-  else if (row.ticket?.attendance) cancelBlockedReason = "Peserta sudah check-in di lokasi; pembatalan ditangani panitia secara langsung.";
+  else if (row.ticket?.attendance) cancelBlockedReason = "Peserta sudah check-in. Bila check-in itu salah, batalkan check-in dulu; setelah itu pendaftaran bisa dibatalkan.";
 
   let deleteBlockedReason: string | null = null;
   const paid = row.paymentAttempts.some(
@@ -61,7 +61,17 @@ export function adminActionsOf(row: ActionFacts): ParticipantDetailView["actions
   if (row.status === "CONFIRMED" || paid || row.ticket || row.benefitCount > 0) {
     deleteBlockedReason = "Pendaftaran ini sudah pernah dibayar, punya tiket atau benefit. Data harus tetap tersimpan untuk laporan; gunakan Batalkan.";
   }
-  return { canCancel: cancelBlockedReason === null, cancelBlockedReason, canDelete: deleteBlockedReason === null, deleteBlockedReason };
+  let undoCheckInBlockedReason: string | null = null;
+  if (!row.ticket?.attendance) undoCheckInBlockedReason = "Peserta belum check-in.";
+  else if (row.benefitCount > 0) undoCheckInBlockedReason = "Benefit sudah diambil, jadi check-in tidak bisa dibatalkan.";
+  return {
+    canCancel: cancelBlockedReason === null,
+    cancelBlockedReason,
+    canDelete: deleteBlockedReason === null,
+    deleteBlockedReason,
+    canUndoCheckIn: undoCheckInBlockedReason === null,
+    undoCheckInBlockedReason
+  };
 }
 
 async function lockedFacts(tx: Tx, id: string, eventId: string) {

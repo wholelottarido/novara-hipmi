@@ -205,6 +205,94 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
     expect(again).toMatchObject({ kind: "rejected", resolved: { view: { verdict: "ALREADY_CHECKED_IN", checkIn: { identityNote: "KTP dicocokkan", by: scannerEmail } } } });
   });
 
+  it("undo check-in: organizer any time, scanner only its own within 5 minutes, never after a benefit; guests too", async () => {
+    const adminId = ids[0] ?? "";
+    const scannerId = ids[1] ?? "";
+    const later = new CheckInService(db, guests, { now: () => new Date(Date.now() + 6 * 60_000) });
+    const attendances = () => db.attendance.count({ where: { ticket: { registration: { eventId } } } });
+
+    const a = await paid("u-a@example.test");
+    expect((await checkIn.undo({ code: a.payload, adminId, role: "ADMIN" })).kind).toBe("not-checked-in");
+    expect((await checkIn.undo({ code: "REG-ZZZZZZZZ", adminId, role: "ADMIN" })).kind).toBe("not-found");
+    await checkIn.confirm({ code: a.payload, identityNote: undefined, adminId: scannerId });
+    const aId = await idOf(a.view.publicRef);
+    expect((await participants.detail(aId))?.actions).toMatchObject({ canCancel: false, canUndoCheckIn: true });
+    // Past the window the scanner is refused, even for its own check-in.
+    expect((await later.undo({ code: a.payload, adminId: scannerId, role: "SCANNER" })).kind).toBe("not-allowed");
+    const undone = await checkIn.undo({ code: a.view.publicRef, adminId: scannerId, role: "SCANNER" });
+    expect(undone).toMatchObject({ kind: "undone", resolved: { view: { verdict: "READY", checkIn: null } } });
+    if (undone.kind === "undone") expect(undone.previous.checkedInById).toBe(scannerId);
+    expect(await attendances()).toBe(0);
+    // After the undo the participant can be scanned again, and cancelling the registration is possible.
+    expect((await participants.detail(aId))?.actions).toMatchObject({ canCancel: true, canUndoCheckIn: false });
+    expect((await checkIn.confirm({ code: a.payload, identityNote: undefined, adminId: scannerId })).kind).toBe("checked-in");
+
+    // Someone else's check-in: the scanner may not undo it, an organizer may (any time).
+    const b = await paid("u-b@example.test");
+    await checkIn.confirm({ code: b.payload, identityNote: undefined, adminId });
+    expect((await checkIn.undo({ code: b.payload, adminId: scannerId, role: "SCANNER" })).kind).toBe("not-allowed");
+    expect((await later.undo({ code: b.payload, adminId, role: "ADMIN" })).kind).toBe("undone");
+
+    // Two organizers undoing at once: exactly one wins.
+    const both = await Promise.all([checkIn.undo({ code: a.payload, adminId, role: "ADMIN" }), checkIn.undo({ code: a.payload, adminId, role: "DEVELOPER" })]);
+    expect(both.map((result) => result.kind).sort()).toEqual(["not-checked-in", "undone"]);
+    expect(await attendances()).toBe(0);
+
+    // A benefit already taken blocks the undo.
+    const c = await paid("u-c@example.test");
+    await checkIn.confirm({ code: c.payload, identityNote: undefined, adminId });
+    const cId = await idOf(c.view.publicRef);
+    await db.benefitRedemption.create({ data: { subjectType: "REGISTRATION", registrationId: cId, benefitKey: "jersey", quantity: 1, redeemedById: adminId } });
+    try {
+      expect((await checkIn.undo({ code: c.payload, adminId, role: "ADMIN" })).kind).toBe("benefit-taken");
+      expect(await attendances()).toBe(1);
+      expect((await participants.detail(cId))?.actions).toMatchObject({ canUndoCheckIn: false, undoCheckInBlockedReason: expect.stringContaining("Benefit") as unknown });
+    } finally {
+      await db.benefitRedemption.deleteMany({ where: { registrationId: cId } });
+    }
+
+    // Guests follow the same rule, found by invitation code.
+    const guest = await guests.create({ name: "Tamu Undo" });
+    if (guest.kind !== "created") throw new Error("guest");
+    await guests.checkIn({ guestId: guest.guest.id, adminId: scannerId, identityNote: "KTP" });
+    expect((await checkIn.undo({ code: guest.guest.invitationRef, adminId: scannerId, role: "SCANNER" })).kind).toBe("undone");
+    expect((await checkIn.resolve(guest.guest.invitationRef)).view).toMatchObject({ verdict: "READY", checkIn: null });
+    expect(await db.guestAttendance.count({ where: { guestId: guest.guest.id } })).toBe(0);
+  });
+
+  it("HTTP undo: reason required, scanner limited to its own check-in, audited with the original time and staff", async () => {
+    const audit = new PrismaAuditRecorder(db);
+    const app = createApp(readConfig({ NODE_ENV: "test", FRONTEND_ORIGIN: ORIGIN }), {
+      auth: { authService: new AuthService({ repository: new PrismaAuthRepository(db), sessionSecret: SECRET }), audit, sessionSecret: SECRET },
+      checkIn
+    });
+    const mine = await paid("u-http-a@example.test");
+    const theirs = await paid("u-http-b@example.test");
+    await checkIn.confirm({ code: mine.payload, identityNote: undefined, adminId: ids[1] ?? "" });
+    await checkIn.confirm({ code: theirs.payload, identityNote: undefined, adminId: ids[0] ?? "" });
+
+    expect((await request(app).post("/api/v1/admin/check-in/undo").set("Origin", ORIGIN).send({ code: mine.payload, reason: "Salah scan" })).status).toBe(401);
+    const scanner = request.agent(app);
+    const login = await scanner.post("/api/v1/admin/auth/login").set("Origin", ORIGIN).send({ email: scannerEmail, password });
+    const csrf = (login.body as { data: { csrfToken: string } }).data.csrfToken;
+    const post = (body: object) => scanner.post("/api/v1/admin/check-in/undo").set("Origin", ORIGIN).set("x-csrf-token", csrf).send(body);
+
+    expect((await post({ code: mine.payload })).status).toBe(422);
+    const ok = await post({ code: mine.payload, reason: "Salah scan" });
+    expect(ok.status).toBe(200);
+    expect(ok.headers["cache-control"]).toBe("no-store");
+    expect((ok.body as { data: { verdict: string } }).data.verdict).toBe("READY");
+    const again = await post({ code: mine.payload, reason: "Salah scan" });
+    expect([again.status, (again.body as { error: { code: string } }).error.code]).toEqual([409, "NOT_CHECKED_IN"]);
+    const forbidden = await post({ code: theirs.payload, reason: "Salah scan" });
+    expect([forbidden.status, (forbidden.body as { error: { code: string } }).error.code]).toEqual([403, "UNDO_NOT_ALLOWED"]);
+    expect((await post({ code: "REG-ZZZZZZZZ", reason: "Salah scan" })).status).toBe(404);
+
+    const entry = await db.auditLog.findFirstOrThrow({ where: { actorId: ids[1] ?? "", eventType: "CHECK_IN_UNDONE", entityId: await idOf(mine.view.publicRef) } });
+    expect(entry.reason).toBe("Salah scan");
+    expect(entry.oldValues).toMatchObject({ checkedInById: ids[1] });
+  });
+
   it("participants: stages, filters, stats, detail and ticket resend", async () => {
     const waiting = await register("p-wait@example.test");
     const review1 = await register("p-review@example.test", "TOURNAMENT");

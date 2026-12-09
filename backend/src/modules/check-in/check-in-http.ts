@@ -1,11 +1,18 @@
-import { checkInConfirmRequestSchema, checkInScanRequestSchema, type AdminRole, type CheckInScanView } from "@hipmi/contracts";
+import {
+  checkInConfirmRequestSchema,
+  checkInScanRequestSchema,
+  checkInUndoRequestSchema,
+  SCANNER_UNDO_WINDOW_MINUTES,
+  type AdminRole,
+  type CheckInScanView
+} from "@hipmi/contracts";
 import { Router, type Request, type RequestHandler } from "express";
 import { hashClientIp } from "../../auth/admin-auth-http.js";
 import type { AuditRecorder } from "../../auth/audit.js";
 import type { StoredAdminSession } from "../../auth/auth-service.js";
 import { AppError } from "../../http/app-error.js";
 import { validate } from "../../http/validate.js";
-import type { CheckInService, ResolvedCheckIn } from "./check-in.js";
+import type { CheckInService, ResolvedCheckIn, UndoCheckInResult } from "./check-in.js";
 
 /** The door: committee, organizer and developer sessions. */
 const DOOR_ROLES: AdminRole[] = ["ADMIN", "DEVELOPER", "SCANNER"];
@@ -15,6 +22,17 @@ const MESSAGES: Record<Exclude<CheckInScanView["verdict"], "READY">, string> = {
   NOT_PAID: "Pembayaran belum terverifikasi. Peserta belum boleh masuk.",
   TICKET_REVOKED: "QR ini sudah tidak berlaku (tiket dibatalkan atau diganti).",
   NOT_FOUND: "Kode tidak dikenali untuk acara ini."
+};
+
+const UNDO_ERRORS: Record<Exclude<UndoCheckInResult["kind"], "undone">, { status: number; code: string; message: string }> = {
+  "not-found": { status: 404, code: "NOT_FOUND", message: "Kode tidak dikenali untuk acara ini." },
+  "not-checked-in": { status: 409, code: "NOT_CHECKED_IN", message: "Belum ada check-in yang bisa dibatalkan." },
+  "benefit-taken": { status: 409, code: "BENEFIT_TAKEN", message: "Benefit sudah diambil, jadi check-in tidak bisa dibatalkan." },
+  "not-allowed": {
+    status: 403,
+    code: "UNDO_NOT_ALLOWED",
+    message: `Petugas scanner hanya bisa membatalkan check-in yang ia catat sendiri, paling lama ${SCANNER_UNDO_WINDOW_MINUTES} menit setelahnya. Minta admin membatalkannya.`
+  }
 };
 
 function requestIdOf(request: Request): { requestId?: string } {
@@ -90,6 +108,25 @@ export function createCheckInRouter(options: {
       ...(identityNote ? { reason: identityNote } : {})
     });
     response.status(201).json({ data: result.resolved.view });
+  });
+
+  /** Undo a wrong check-in (OWN-1209-3). The role/time rule is enforced in the service, under the row lock. */
+  router.post("/undo", requireAdmin(...DOOR_ROLES), validate("body", checkInUndoRequestSchema), async (request, response) => {
+    const session = request.adminSession as StoredAdminSession;
+    const { code, reason } = request.body as { code: string; reason: string };
+    const result = await service.undo({ code, adminId: session.admin.id, role: session.admin.role });
+    if (result.kind !== "undone") throw new AppError(UNDO_ERRORS[result.kind]);
+    await audit.record({
+      actorId: session.admin.id,
+      eventType: "CHECK_IN_UNDONE",
+      ...auditEntity(result.resolved),
+      ...requestIdOf(request),
+      ipHash: hashClientIp(request, sessionSecret),
+      reason,
+      oldValues: { checkedInAt: result.previous.checkedInAt.toISOString(), checkedInById: result.previous.checkedInById },
+      newValues: { role: session.admin.role }
+    });
+    response.status(200).json({ data: result.resolved.view });
   });
 
   return router;

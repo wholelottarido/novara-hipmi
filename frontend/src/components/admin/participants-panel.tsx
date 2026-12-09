@@ -1,7 +1,7 @@
 "use client";
 
 import { FOLLOW_ACCOUNTS, formatWhatsapp, type ParticipantDetailView, type ParticipantListItem, type ParticipantListView, type ParticipantStage, type ParticipantStatusFilter } from "@hipmi/contracts";
-import { Ban, ChevronRight, Mail, Search, Trash2, Users } from "lucide-react";
+import { Ban, ChevronRight, Mail, Search, Trash2, Undo2, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Alert, Skeleton, StatusPill, type Tone } from "@/components/ui/feedback
 import { TextAreaField, TextField } from "@/components/ui/field";
 import { cancelParticipant, deleteParticipant, fetchParticipant, fetchParticipants, resendTicket, type ParticipantCategoryFilter } from "@/lib/admin-participants";
 import { followProofUrl } from "@/lib/admin-payments";
+import { UndoCheckInForm } from "./undo-check-in-form";
 import { formatRupiah } from "@/lib/format";
 
 const PAGE_SIZE = 25;
@@ -296,7 +297,7 @@ function ParticipantDialog({
   const [resending, setResending] = useState(false);
   const [resendNote, setResendNote] = useState<{ tone: Tone; text: string } | null>(null);
   const [lastId, setLastId] = useState<string | null>(null);
-  const [mode, setMode] = useState<"view" | "cancel" | "delete">("view");
+  const [mode, setMode] = useState<"view" | "cancel" | "delete" | "undo">("view");
   const [reason, setReason] = useState("");
   const [confirmRef, setConfirmRef] = useState("");
   const [actionError, setActionError] = useState<{ reason?: string; confirm?: string; form?: string }>({});
@@ -312,7 +313,7 @@ function ParticipantDialog({
     setActionError({});
   }
 
-  function openAction(next: "view" | "cancel" | "delete") {
+  function openAction(next: "view" | "cancel" | "delete" | "undo") {
     setMode(next);
     setReason("");
     setConfirmRef("");
@@ -560,8 +561,13 @@ function ParticipantDialog({
               ) : null}
               {mode === "view" ? (
                 <>
-                  {view.actions.canCancel || view.actions.canDelete ? (
+                  {view.actions.canUndoCheckIn || view.actions.canCancel || view.actions.canDelete ? (
                     <div className="people-actions">
+                      {view.actions.canUndoCheckIn ? (
+                        <Button variant="outline" size="sm" icon={<Undo2 aria-hidden="true" />} onClick={() => openAction("undo")}>
+                          Batalkan check-in
+                        </Button>
+                      ) : null}
                       {view.actions.canCancel ? (
                         <Button variant="outline" size="sm" icon={<Ban aria-hidden="true" />} onClick={() => openAction("cancel")}>
                           Batalkan pendaftaran
@@ -574,9 +580,23 @@ function ParticipantDialog({
                       ) : null}
                     </div>
                   ) : null}
+                  {view.checkIn && !view.actions.canUndoCheckIn && view.actions.undoCheckInBlockedReason ? <p className="people-muted">{view.actions.undoCheckInBlockedReason}</p> : null}
                   {!view.actions.canCancel && view.actions.cancelBlockedReason && !view.cancellation ? <p className="people-muted">{view.actions.cancelBlockedReason}</p> : null}
                   {!view.actions.canDelete && view.actions.deleteBlockedReason && view.actions.canCancel ? <p className="people-muted">Hapus permanen tidak tersedia: {view.actions.deleteBlockedReason}</p> : null}
                 </>
+              ) : mode === "undo" ? (
+                <UndoCheckInForm
+                  code={view.publicRef}
+                  csrfToken={csrfToken}
+                  summary={view.checkIn ? `Check-in ${formatDate(view.checkIn.at)} WIB oleh ${view.checkIn.by}.` : null}
+                  onBack={() => openAction("view")}
+                  onDone={() => {
+                    openAction("view");
+                    setResendNote({ tone: "success", text: `Check-in ${view.publicRef} dibatalkan. Peserta bisa di-scan ulang di pintu masuk.` });
+                    setReload((value) => value + 1);
+                    onChanged(false);
+                  }}
+                />
               ) : (
                 <div className="people-action-form">
                   <Alert tone={mode === "delete" ? "danger" : "warning"} title={mode === "delete" ? "Hapus permanen?" : "Batalkan pendaftaran?"}>

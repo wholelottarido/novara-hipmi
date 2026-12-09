@@ -639,6 +639,17 @@ export const checkInConfirmRequestSchema = checkInScanRequestSchema.extend({
 });
 export type CheckInConfirmRequest = z.input<typeof checkInConfirmRequestSchema>;
 
+/**
+ * Undo a wrong check-in (OWN-1209-3). ADMIN/DEVELOPER may undo any check-in; SCANNER only its own,
+ * within this many minutes. Never allowed once a benefit was taken.
+ */
+export const SCANNER_UNDO_WINDOW_MINUTES = 5;
+
+export const checkInUndoRequestSchema = checkInScanRequestSchema.extend({
+  reason: z.string().trim().min(3, "Tulis alasan pembatalan (minimal 3 karakter).").max(300, "Maksimal 300 karakter.")
+});
+export type CheckInUndoRequest = z.infer<typeof checkInUndoRequestSchema>;
+
 /** READY = may check in now. Every other verdict blocks check-in. */
 export const CHECK_IN_VERDICTS = ["READY", "ALREADY_CHECKED_IN", "NOT_PAID", "TICKET_REVOKED", "NOT_FOUND"] as const;
 export type CheckInVerdict = (typeof CHECK_IN_VERDICTS)[number];
@@ -741,6 +752,9 @@ export interface ParticipantDetailView extends ParticipantListItem {
     cancelBlockedReason: string | null;
     canDelete: boolean;
     deleteBlockedReason: string | null;
+    /** Undo a wrong check-in (OWN-1209-3); false when not checked in or a benefit was already taken. */
+    canUndoCheckIn: boolean;
+    undoCheckInBlockedReason: string | null;
   };
 }
 

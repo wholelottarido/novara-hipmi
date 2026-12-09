@@ -1,12 +1,13 @@
 "use client";
 
-import type { CheckInScanView } from "@hipmi/contracts";
-import { Camera, CameraOff, CircleCheck, Keyboard, RotateCcw, ScanLine, SwitchCamera } from "lucide-react";
+import { SCANNER_UNDO_WINDOW_MINUTES, type AdminRole, type CheckInScanView } from "@hipmi/contracts";
+import { Camera, CameraOff, CircleCheck, Keyboard, RotateCcw, ScanLine, SwitchCamera, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/feedback";
 import { TextAreaField, TextField } from "@/components/ui/field";
-import { confirmCheckIn, scanCode, scanViewOf } from "@/lib/admin-check-in";
+import { canOfferUndo, confirmCheckIn, scanCode, scanViewOf } from "@/lib/admin-check-in";
+import { UndoCheckInForm } from "./undo-check-in-form";
 
 const IDENTITY_SHORTCUTS = ["KTP dicocokkan", "Kartu identitas lain dicocokkan", "Dikenali panitia"];
 /** Same code read again within this window is ignored (the camera sees one QR many times per second). */
@@ -21,6 +22,8 @@ type Result =
   | { kind: "looking"; code: string }
   | { kind: "scanned"; code: string; view: CheckInScanView }
   | { kind: "done"; view: CheckInScanView }
+  | { kind: "undo"; view: CheckInScanView }
+  | { kind: "undone"; view: CheckInScanView }
   | { kind: "failed"; code: string; title: string; message: string; view: CheckInScanView | null };
 
 interface HistoryEntry {
@@ -59,7 +62,7 @@ function cameraErrorMessage(error: unknown): string {
   return "Kamera tidak dapat dinyalakan. Ketik kode di bawah.";
 }
 
-export function ScannerPanel({ csrfToken }: { csrfToken: string }) {
+export function ScannerPanel({ csrfToken, role, adminEmail }: { csrfToken: string; role: AdminRole; adminEmail: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -247,6 +250,18 @@ export function ScannerPanel({ csrfToken }: { csrfToken: string }) {
     return null;
   }
 
+  /** Undo is offered only where the API would allow it: organizers always, a scanner for its own recent check-in. */
+  function undoFor(view: CheckInScanView | null): (() => void) | undefined {
+    if (!view?.subject || !canOfferUndo(role, adminEmail, view.checkIn, SCANNER_UNDO_WINDOW_MINUTES)) return undefined;
+    return () => setResult({ kind: "undo", view });
+  }
+
+  function undone(view: CheckInScanView) {
+    setResult({ kind: "undone", view });
+    vibrate(60);
+    record({ name: view.subject?.name ?? "-", outcome: "warn", label: "Check-in dibatalkan" });
+  }
+
   const cameraOn = camera.kind === "on" || camera.kind === "starting";
 
   return (
@@ -324,12 +339,42 @@ export function ScannerPanel({ csrfToken }: { csrfToken: string }) {
           <ReadyCard key={result.code} code={result.code} view={result.view} onConfirm={confirm} onCancel={next} />
         ) : null}
         {result.kind === "scanned" && result.view.verdict !== "READY" ? (
-          <VerdictCard view={result.view} title={VERDICT_COPY[result.view.verdict].title} message={VERDICT_COPY[result.view.verdict].message} tone={VERDICT_COPY[result.view.verdict].tone} onNext={next} />
+          <VerdictCard
+            view={result.view}
+            title={VERDICT_COPY[result.view.verdict].title}
+            message={VERDICT_COPY[result.view.verdict].message}
+            tone={VERDICT_COPY[result.view.verdict].tone}
+            onNext={next}
+            onUndo={result.view.verdict === "ALREADY_CHECKED_IN" ? undoFor(result.view) : undefined}
+          />
         ) : null}
         {result.kind === "failed" ? (
-          <VerdictCard view={result.view} title={result.title} message={result.message} tone={result.view?.verdict === "ALREADY_CHECKED_IN" ? "warn" : "bad"} onNext={next} />
+          <VerdictCard
+            view={result.view}
+            title={result.title}
+            message={result.message}
+            tone={result.view?.verdict === "ALREADY_CHECKED_IN" ? "warn" : "bad"}
+            onNext={next}
+            onUndo={result.view?.verdict === "ALREADY_CHECKED_IN" ? undoFor(result.view) : undefined}
+          />
         ) : null}
-        {result.kind === "done" ? <DoneCard view={result.view} onNext={next} /> : null}
+        {result.kind === "done" ? <DoneCard view={result.view} onNext={next} onUndo={undoFor(result.view)} /> : null}
+        {result.kind === "undo" && result.view.subject ? (
+          <div className="scan-result is-warn">
+            <p className="scan-verdict">
+              Batalkan <span className="scan-nowrap">check-in</span>
+            </p>
+            <Subject view={result.view} />
+            <UndoCheckInForm
+              code={result.view.subject.ref}
+              csrfToken={csrfToken}
+              summary={result.view.checkIn ? `Tercatat ${formatTime(result.view.checkIn.at)} WIB oleh ${result.view.checkIn.by}.` : null}
+              onBack={next}
+              onDone={undone}
+            />
+          </div>
+        ) : null}
+        {result.kind === "undone" ? <UndoneCard view={result.view} onNext={next} /> : null}
       </div>
 
       {history.length > 0 ? (
@@ -447,7 +492,21 @@ function ReadyCard({
   );
 }
 
-function VerdictCard({ view, title, message, tone, onNext }: { view: CheckInScanView | null; title: string; message: string; tone: "warn" | "bad"; onNext: () => void }) {
+function VerdictCard({
+  view,
+  title,
+  message,
+  tone,
+  onNext,
+  onUndo
+}: {
+  view: CheckInScanView | null;
+  title: string;
+  message: string;
+  tone: "warn" | "bad";
+  onNext: () => void;
+  onUndo?: (() => void) | undefined;
+}) {
   return (
     <div className={`scan-result is-${tone}`} role={tone === "bad" ? "alert" : "status"}>
       <p className="scan-verdict">{title}</p>
@@ -460,6 +519,11 @@ function VerdictCard({ view, title, message, tone, onNext }: { view: CheckInScan
       ) : null}
       {view ? <Subject view={view} /> : null}
       <div className="scan-actions">
+        {onUndo ? (
+          <Button variant="outline" icon={<Undo2 aria-hidden="true" />} onClick={onUndo}>
+            Batalkan check-in
+          </Button>
+        ) : null}
         <Button variant="primary" icon={<RotateCcw aria-hidden="true" />} onClick={onNext}>
           Scan berikutnya
         </Button>
@@ -468,7 +532,7 @@ function VerdictCard({ view, title, message, tone, onNext }: { view: CheckInScan
   );
 }
 
-function DoneCard({ view, onNext }: { view: CheckInScanView; onNext: () => void }) {
+function DoneCard({ view, onNext, onUndo }: { view: CheckInScanView; onNext: () => void; onUndo?: (() => void) | undefined }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     ref.current?.focus();
@@ -478,6 +542,32 @@ function DoneCard({ view, onNext }: { view: CheckInScanView; onNext: () => void 
       <p className="scan-verdict">Masuk.</p>
       <Subject view={view} />
       {view.checkIn ? <p className="scan-detail">Check-in {formatTime(view.checkIn.at)} WIB</p> : null}
+      <div className="scan-actions">
+        {onUndo ? (
+          <Button variant="outline" icon={<Undo2 aria-hidden="true" />} onClick={onUndo}>
+            Batalkan check-in
+          </Button>
+        ) : null}
+        <Button ref={ref} variant="primary" icon={<ScanLine aria-hidden="true" />} onClick={onNext}>
+          Scan berikutnya
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function UndoneCard({ view, onNext }: { view: CheckInScanView; onNext: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <div className="scan-result is-warn" role="status">
+      <p className="scan-verdict">
+        <span className="scan-nowrap">Check-in</span> dibatalkan.
+      </p>
+      <p className="scan-message">Kehadiran sudah dihapus. Bila orangnya memang berhak masuk, scan ulang QR-nya.</p>
+      <Subject view={view} />
       <div className="scan-actions">
         <Button ref={ref} variant="primary" icon={<ScanLine aria-hidden="true" />} onClick={onNext}>
           Scan berikutnya

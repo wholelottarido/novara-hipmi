@@ -1,13 +1,15 @@
 "use client";
 
-import type { GuestListView, GuestView } from "@hipmi/contracts";
-import { CircleCheck, Mail, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { SCANNER_UNDO_WINDOW_MINUTES, type AdminRole, type GuestListView, type GuestView } from "@hipmi/contracts";
+import { CircleCheck, Mail, Search, Trash2, Undo2, UserPlus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Skeleton, StatusPill } from "@/components/ui/feedback";
 import { TextAreaField, TextField } from "@/components/ui/field";
+import { canOfferUndo } from "@/lib/admin-check-in";
 import { checkInGuest, createGuest, deleteGuest, fetchGuests, resendInvitation, type GuestStatusFilter } from "@/lib/admin-guests";
+import { UndoCheckInForm } from "./undo-check-in-form";
 
 const PAGE_SIZE = 50;
 const FILTERS: Array<{ value: GuestStatusFilter; label: string }> = [
@@ -27,7 +29,7 @@ type Notice = { tone: "success" | "warning" | "danger"; title: string; message?:
 const formatTime = (iso: string) =>
   new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
-export function GuestListPanel({ csrfToken, canManage }: { csrfToken: string; canManage: boolean }) {
+export function GuestListPanel({ csrfToken, canManage, role, adminEmail }: { csrfToken: string; canManage: boolean; role: AdminRole; adminEmail: string }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<GuestStatusFilter>("all");
   const [reloadKey, setReloadKey] = useState(0);
@@ -36,6 +38,7 @@ export function GuestListPanel({ csrfToken, canManage }: { csrfToken: string; ca
   const [checkInTarget, setCheckInTarget] = useState<GuestView | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<GuestView | null>(null);
+  const [undoTarget, setUndoTarget] = useState<GuestView | null>(null);
   const [inviteTarget, setInviteTarget] = useState<GuestView | null>(null);
   const [justCheckedIn, setJustCheckedIn] = useState<string | null>(null);
   const firstLoad = useRef(true);
@@ -236,6 +239,11 @@ export function GuestListPanel({ csrfToken, canManage }: { csrfToken: string; ca
                             {guest.checkIn.identityNote} · {guest.checkIn.by}
                           </span>
                         </div>
+                        {canOfferUndo(role, adminEmail, guest.checkIn, SCANNER_UNDO_WINDOW_MINUTES) ? (
+                          <button type="button" className="guest-delete" aria-label={`Batalkan check-in ${guest.name}`} title="Batalkan check-in" onClick={() => setUndoTarget(guest)}>
+                            <Undo2 aria-hidden="true" />
+                          </button>
+                        ) : null}
                         {canManage ? (
                           <button type="button" className="guest-delete" aria-label={`Hapus ${guest.name}`} title="Hapus tamu" onClick={() => setDeleteTarget(guest)}>
                             <Trash2 aria-hidden="true" />
@@ -303,6 +311,35 @@ export function GuestListPanel({ csrfToken, canManage }: { csrfToken: string; ca
           }}
         />
       ) : null}
+      <Dialog open={undoTarget !== null} onClose={() => setUndoTarget(null)} title="Batalkan check-in tamu">
+        {undoTarget?.checkIn ? (
+          <UndoCheckInForm
+            key={undoTarget.id}
+            code={undoTarget.invitationRef}
+            csrfToken={csrfToken}
+            summary={`${undoTarget.name} (${undoTarget.invitationRef}) · check-in ${formatTime(undoTarget.checkIn.at)} WIB oleh ${undoTarget.checkIn.by}.`}
+            onBack={() => setUndoTarget(null)}
+            onDone={() => {
+              const guest = undoTarget;
+              setUndoTarget(null);
+              setState((current) =>
+                current.kind === "ready"
+                  ? {
+                      ...current,
+                      view: {
+                        ...current.view,
+                        items: current.view.items.map((item) => (item.id === guest.id ? { ...item, checkIn: null } : item)),
+                        totals: { ...current.view.totals, checkedIn: Math.max(0, current.view.totals.checkedIn - 1) }
+                      }
+                    }
+                  : current
+              );
+              setNotice({ tone: "success", title: `Check-in ${guest.name} dibatalkan`, message: "Tamu bisa di-check-in ulang setelah identitasnya diverifikasi." });
+              reload();
+            }}
+          />
+        ) : null}
+      </Dialog>
       {canManage ? (
         <DeleteGuestDialog
           guest={deleteTarget}

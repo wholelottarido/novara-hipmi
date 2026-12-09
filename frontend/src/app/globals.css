@@ -888,6 +888,10 @@ a.admin-nav-item:not(.is-active):hover { background: rgb(255 255 255 / 0.08); co
 .guest-chip { min-height: 2.5rem; padding: 0 var(--space-sm); border: 0.0625rem solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-foreground); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
 .guest-chip:hover { border-color: var(--color-primary); }
 .guest-chip:active { transform: scale(0.97); }
+.undo-check-in { display: grid; gap: var(--space-sm); }
+.undo-check-in-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); justify-content: flex-end; }
+.undo-check-in-actions > * { flex: 1 1 10rem; }
+.scan-nowrap { white-space: nowrap; }
 .guest-chip.is-active { border-color: var(--color-primary); background: rgb(35 59 197 / 0.08); color: var(--color-primary); }
 @media (max-width: 47.9375rem) {
   .guest-filters { grid-template-columns: minmax(0, 1fr); }
@@ -1164,7 +1168,7 @@ a.admin-nav-item:not(.is-active):hover { background: rgb(255 255 255 / 0.08); co
 .report-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .report-sheet { display: grid; gap: var(--space-lg); padding: clamp(1rem, 3vw, 2.5rem); border: 0.0625rem solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); color: var(--color-ink); }
 .report-head { display: grid; gap: 0.25rem; padding-bottom: var(--space-md); border-bottom: 0.25rem solid var(--color-primary); }
-.report-kop { margin: 0; font: 400 0.875rem/1 var(--font-display); letter-spacing: 0.08em; color: var(--color-primary); }
+.report-banner { display: block; width: 100%; height: auto; margin-bottom: var(--space-sm); border-radius: calc(var(--radius-card) / 2); }
 .report-title { margin: 0; font: 400 clamp(1.5rem, 3vw, 2rem)/1.1 var(--font-display); text-transform: uppercase; }
 .report-meta { margin: 0; font-size: 0.875rem; color: var(--color-ink-muted); }
 .report-subtitle { margin: 0 0 var(--space-xs); font: 700 0.8125rem/1.2 var(--font-body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-primary); }
@@ -1211,4 +1215,5 @@ a.admin-nav-item:not(.is-active):hover { background: rgb(255 255 255 / 0.08); co
   .report-table thead { display: table-header-group; }
   .report-table tr, .report-facts > div, .report-signatures { break-inside: avoid; }
   .report-table-wrap { overflow: visible; }
+  .report-banner { border-radius: 0; margin-bottom: 0.5rem; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

@@ -8,10 +8,10 @@
 
 ## Terbaru 2026-12-09
 
-- Selesai di kode + tes (belum di-push/deploy): OWN-1208-1 batalkan/hapus permanen terbatas peserta, OWN-1208-3 email konfirmasi dengan no. registrasi, OWN-1209-1 slot dihitung saat bukti diunggah/lunas, OWN-1209-2 email notifikasi panitia saat bukti masuk (env `ADMIN_NOTIFY_EMAILS`), OWN-1208-2 menu Laporan (`/admin/reports`, cetak/PDF + CSV), catatan cek folder Spam.
-- Tes terakhir: backend 119/119 (16 file, DB test lokal 5433), frontend vitest 26/26, `npm run lint` + tsc OK, `build:backend` + `build:frontend` OK.
-- Migration baru `20261209020000_admin_payment_notification` (enum `EmailKind`): sudah di DB test lokal; DB dev VPS menunggu izin owner + perbaikan tunnel; production dijalankan owner (`db:deploy`) SEBELUM backend baru jalan.
-- Tunnel dev putus: IP container postgres berubah ke 172.18.0.5. Owner perlu memperbarui `/etc/ssh/sshd_config.d/90-novara-tunnel.conf` + `authorized_keys` novara_tunnel di VPS, dan baris `LocalForward` di `~/.ssh/config` laptop.
+- Selesai di kode + tes (belum di-push/deploy): OWN-1209-3 undo check-in peserta & tamu (admin kapan saja, scanner 5 menit untuk miliknya, ditolak bila benefit diambil; tanpa migration), banner `header.jpeg` di laporan, OWN-1208-1 batalkan/hapus permanen terbatas peserta, OWN-1208-3 email konfirmasi dengan no. registrasi, OWN-1209-1 slot dihitung saat bukti diunggah/lunas, OWN-1209-2 email notifikasi panitia saat bukti masuk (env `ADMIN_NOTIFY_EMAILS`), OWN-1208-2 menu Laporan (`/admin/reports`, cetak/PDF + CSV), catatan cek folder Spam.
+- Tes terakhir: backend 121/121 (16 file, DB test lokal 5433), frontend vitest 29/29, `npm run lint` + tsc OK, `build:backend` + `build:frontend` OK.
+- Migration baru `20261209020000_admin_payment_notification` (enum `EmailKind`): sudah di DB test lokal dan DB dev VPS (2026-12-09); production dijalankan owner (`db:deploy`) dari Console backend SETELAH backend baru terdeploy dengan `ADMIN_NOTIFY_EMAILS` masih kosong; env diisi setelah migration (DEPLOYMENT_GUIDE "Rilis 2026-12-09").
+- Tunnel dev pulih 2026-12-09 (IP postgres 172.18.0.5 di VPS + `~/.ssh/config`; helper `started`, Prisma terhubung ke `novara_hipmi_dev`). Migration `20261209020000_admin_payment_notification` diterapkan ke DB dev 2026-12-09 (izin owner); schema dev up to date.
 - Batasan: penukaran benefit belum punya alur/UI, jadi rekap benefit di laporan kosong sampai fitur itu ada.
 - Tindakan berikutnya: owner commit/push → tambah `ADMIN_NOTIFY_EMAILS` di env backend EasyPanel → `db:deploy` production → deploy backend → deploy frontend → uji pendaftaran (TEST) + unggah bukti + cek email panitia, lalu hapus data uji lewat fitur OWN-1208-1.
 

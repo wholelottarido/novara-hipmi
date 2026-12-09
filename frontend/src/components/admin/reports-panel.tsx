@@ -2,6 +2,7 @@
 
 import { formatWhatsapp, type AdminReportView, type ParticipantStage, type ReportCsvKind, type ReportParticipantRow } from "@hipmi/contracts";
 import { Download, Printer, RefreshCw } from "lucide-react";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert, Skeleton } from "@/components/ui/feedback";
@@ -115,7 +116,15 @@ export function ReportsPanel() {
       {view ? (
         <article id="report-sheet" className="report-sheet" role="tabpanel" aria-labelledby={`report-tab-${tab}`}>
           <header className="report-head">
-            <p className="report-kop">{EVENT_NAME}</p>
+            <Image
+              className="report-banner"
+              src="/assets/logos/header.jpeg"
+              alt={`${EVENT_NAME} — Mini Tournament & Funmatch, presented by Bidang VI Pemuda & Olahraga HIPMI PT UNJ`}
+              width={4160}
+              height={1040}
+              sizes="(max-width: 64rem) 100vw, 64rem"
+              loading="eager"
+            />
             <h2 className="report-title">{current?.label}</h2>
             <p className="report-meta">
               Dicetak {stamp(view.generatedAt)} WIB · data per saat dicetak

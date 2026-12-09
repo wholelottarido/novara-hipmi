@@ -243,3 +243,14 @@ ADMIN/DEVELOPER (SCANNER 403, tanpa sesi 401), `Cache-Control: no-store`, hanya 
 - `GET /admin/reports` → `AdminReportView` (contracts): `event`, `generatedAt`, `categories[]` (kuota, pendaftar, menunggu bayar, menunggu verifikasi, lunas, hadir, dibatalkan), `participants[]` (tahap, nominal tiket/biaya admin, referensi bank, check-in, `refundToHandle`), `finance` (terverifikasi, tiket, biaya admin, per kategori, per delegasi, menunggu verifikasi, refund, `netIdr`), `benefits`, `guests`.
 - `GET /admin/reports/:kind.csv`, `kind` = `participants` | `finance` | `benefits` | `guests` (lainnya 422). `text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="laporan-<kind>-YYYY-MM-DD.csv"`. Format: BOM UTF-8, pemisah `;`, baris CRLF, header berbahasa Indonesia, waktu WIB; sel teks yang diawali `= + - @` tab/CR diberi awalan `'` (anti formula injection). Setiap unduhan dicatat audit `REPORT_EXPORTED` (entityType `Report`, entityId = kind).
 
+
+### Batalkan (undo) check-in (OWN-1209-3, 2026-12-09) — `POST /admin/check-in/undo`
+
+ADMIN/DEVELOPER/SCANNER, CSRF, `no-store`. Body `{ code, reason }`: `code` = QR tiket/undangan, nomor registrasi atau kode undangan; `reason` 3–300 karakter.
+
+- 200 → `CheckInScanView` terbaru (biasanya `READY` lagi, `checkIn: null`).
+- 403 `UNDO_NOT_ALLOWED`: SCANNER hanya boleh membatalkan check-in yang ia catat sendiri, maksimal `SCANNER_UNDO_WINDOW_MINUTES` (5) menit. ADMIN/DEVELOPER kapan saja.
+- 409 `NOT_CHECKED_IN` (belum/tidak ada check-in), 409 `BENEFIT_TAKEN` (ada `BenefitRedemption`), 404 `NOT_FOUND`, 422 alasan kosong.
+- Baris `Attendance`/`GuestAttendance` dihapus di bawah lock baris Ticket/Guest (sama dengan `/confirm`). Audit `CHECK_IN_UNDONE`: `reason`, `oldValues.checkedInAt` + `checkedInById`, `newValues.role`.
+- `ParticipantDetailView.actions` menambah `canUndoCheckIn` + `undoCheckInBlockedReason`. Pembatalan pendaftaran yang sudah check-in tetap ditolak sampai check-in dibatalkan dulu.
+

@@ -8,9 +8,11 @@
  * - Only an ISSUED ticket of a CONFIRMED registration is accepted; revoked QR codes and unpaid registrations
  *   are rejected. Guests always need an identity note (the QR only finds them on the list); a participant
  *   found by typing the registration number needs one too.
+ * - `undo` (OWN-1209-3) removes a wrong attendance under the same row lock: ADMIN/DEVELOPER any time, SCANNER
+ *   only its own check-in within SCANNER_UNDO_WINDOW_MINUTES; never once a benefit was taken.
  * Personal data never goes to logs; the audit stores ids, verdicts and the identity note only.
  */
-import type { CheckInScanView, CheckInSubjectView, CheckInVerdict } from "@hipmi/contracts";
+import { SCANNER_UNDO_WINDOW_MINUTES, type AdminRole, type CheckInScanView, type CheckInSubjectView, type CheckInVerdict } from "@hipmi/contracts";
 import type { Database } from "../../infrastructure/prisma.js";
 import type { GuestRepository } from "../guests/guests.js";
 import { GUEST_PREFIX, hashTicketToken, TICKET_PREFIX } from "../tickets/ticket-crypto.js";
@@ -51,6 +53,12 @@ export type ConfirmResult =
   | { kind: "checked-in"; resolved: ResolvedCheckIn }
   | { kind: "rejected"; resolved: ResolvedCheckIn }
   | { kind: "identity-required"; resolved: ResolvedCheckIn };
+
+export type UndoCheckInResult =
+  | { kind: "undone"; resolved: ResolvedCheckIn; previous: { checkedInAt: Date; checkedInById: string } }
+  | { kind: "not-found" | "not-checked-in" | "benefit-taken" | "not-allowed"; resolved: ResolvedCheckIn };
+
+const attendanceFacts = { id: true, checkedInAt: true, checkedInById: true } as const;
 
 const isUniqueViolation = (error: unknown) =>
   typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P2002";
@@ -164,10 +172,15 @@ function guestResolved(row: GuestRow, method: "qr" | "manual"): ResolvedCheckIn 
 }
 
 export class CheckInService {
+  private readonly now: () => Date;
+
   constructor(
     private readonly db: Database,
-    private readonly guests: GuestRepository
-  ) {}
+    private readonly guests: GuestRepository,
+    options: { now?: () => Date } = {}
+  ) {
+    this.now = options.now ?? (() => new Date());
+  }
 
   private async latestEventId(): Promise<string | null> {
     const event = await this.db.event.findFirst({ orderBy: { createdAt: "desc" }, select: { id: true } });
@@ -224,6 +237,43 @@ export class CheckInService {
     }
     const done = await this.resolve(input.code);
     return { kind: "checked-in", resolved: done };
+  }
+
+  /** Remove a wrong check-in so the person can be scanned again. The caller audits the result. */
+  async undo(input: { code: string; adminId: string; role: AdminRole }): Promise<UndoCheckInResult> {
+    const resolved = await this.resolve(input.code);
+    const { registrationId, guestId } = resolved;
+    if (!registrationId && !guestId) return { kind: "not-found", resolved };
+    const now = this.now();
+
+    const outcome = await this.db.$transaction(async (tx) => {
+      let attendance: { id: string; checkedInAt: Date; checkedInById: string } | null;
+      let benefits: number;
+      if (guestId) {
+        await tx.$queryRaw`SELECT id FROM "Guest" WHERE id = ${guestId}::uuid FOR UPDATE`;
+        attendance = await tx.guestAttendance.findUnique({ where: { guestId }, select: attendanceFacts });
+        benefits = await tx.benefitRedemption.count({ where: { guestId } });
+      } else {
+        const ticket = await tx.ticket.findUnique({ where: { registrationId: registrationId as string }, select: { id: true } });
+        if (!ticket) return { kind: "not-checked-in" as const };
+        // Same lock as `confirm`: an undo and a scan of the same ticket never interleave.
+        await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id = ${ticket.id}::uuid FOR UPDATE`;
+        attendance = await tx.attendance.findUnique({ where: { ticketId: ticket.id }, select: attendanceFacts });
+        benefits = await tx.benefitRedemption.count({ where: { registrationId: registrationId as string } });
+      }
+      if (!attendance) return { kind: "not-checked-in" as const };
+      if (benefits > 0) return { kind: "benefit-taken" as const };
+      const age = now.getTime() - attendance.checkedInAt.getTime();
+      if (input.role === "SCANNER" && (attendance.checkedInById !== input.adminId || age > SCANNER_UNDO_WINDOW_MINUTES * 60_000)) {
+        return { kind: "not-allowed" as const };
+      }
+      if (guestId) await tx.guestAttendance.delete({ where: { id: attendance.id } });
+      else await tx.attendance.delete({ where: { id: attendance.id } });
+      return { kind: "undone" as const, previous: { checkedInAt: attendance.checkedInAt, checkedInById: attendance.checkedInById } };
+    });
+
+    const after = await this.resolve(input.code);
+    return outcome.kind === "undone" ? { kind: "undone", resolved: after, previous: outcome.previous } : { kind: outcome.kind, resolved: after };
   }
 }
 

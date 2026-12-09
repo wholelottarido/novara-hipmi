@@ -7,7 +7,7 @@ import { ScannerPanel } from "./scanner-panel";
 export function AdminScanner() {
   return (
     <AdminShell active="scanner" title="Scanner check-in">
-      {(session) => <ScannerPanel csrfToken={session.csrfToken} />}
+      {(session) => <ScannerPanel csrfToken={session.csrfToken} role={session.admin.role} adminEmail={session.admin.email} />}
     </AdminShell>
   );
 }

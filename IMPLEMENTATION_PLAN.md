@@ -87,6 +87,7 @@ Fakta resmi dari poster (menggantikan nilai TBA terkait; tetap dapat diubah lewa
 | OWN-1208-3 | Email otomatis setelah kirim pendaftaran | F07-T03 | Sudah ada (REGISTRATION_CONFIRMATION diantrekan saat create); verifikasi di production | DONE |
 | OWN-1209-1 | Slot hanya terpakai setelah bukti diunggah / lunas (keputusan owner 2026-12-09) | F05-T02 | Pendaftar yang belum unggah bukti tidak memakan kuota; slot terpakai = CONFIRMED + menunggu verifikasi; unggah bukti ditolak bila kuota penuh (dengan lock); counter publik + admin memakai aturan yang sama; tes slot terakhir bersamaan | DONE |
 | OWN-1209-2 | Email notifikasi panitia setiap bukti transfer diunggah (keputusan owner 2026-12-09) | F07-T03 | Penerima dari env `ADMIN_NOTIFY_EMAILS` (tidak di Git); 1 email per unggahan (idempotent), lewat outbox; isi tanpa file bukti; link ke menu Pembayaran | DONE |
+| OWN-1209-3 | Batalkan (undo) check-in yang salah, peserta dan tamu (keputusan owner 2026-12-09) | F09-T01 | ADMIN/DEVELOPER kapan saja; SCANNER hanya check-in miliknya ≤ 5 menit; alasan wajib; ditolak bila benefit sudah diambil; audit `CHECK_IN_UNDONE` (waktu + petugas asli); tanpa migration; tes peran/batas waktu/benefit/race | DONE |
 
 ## Locked implementation decisions
 
@@ -175,6 +176,14 @@ Keputusan owner: kirim saat bukti diunggah (termasuk unggah ulang); penerima dis
 3. Saat bukti tersimpan, dalam transaksi yang sama dibuat satu baris outbox `admin-proof:<proofId>` (idempotent). Worker merender email ke semua alamat `ADMIN_NOTIFY_EMAILS`: subjek "Bukti transfer masuk — REG-…", isi no. registrasi, kategori, delegasi, nominal, versi bukti (unggahan ke-n), waktu, tombol ke `/admin/payments`. Tanpa lampiran bukti, tanpa WA. Bila env kosong, baris dilewati dengan alasan jelas.
 4. Di lokal tetap mengikuti `EMAIL_DEV_ALLOWLIST`.
 5. Tes: satu unggahan = satu notifikasi (juga saat worker berjalan bersamaan); unggah ulang = notifikasi baru; env kosong → dilewati; isi email tidak memuat file bukti.
+
+### OWN-1209-3 — Batalkan (undo) check-in
+
+Keputusan owner 2026-12-09: admin + scanner 5 menit; berlaku untuk peserta dan tamu; tolak bila benefit sudah diambil.
+1. `POST /api/v1/admin/check-in/undo` body `{ code, reason }` (`code` = QR atau no. registrasi / kode undangan; `reason` 3–300). ADMIN/DEVELOPER/SCANNER, CSRF, no-store.
+2. Dalam satu transaksi dengan lock baris Ticket/Guest: hapus baris `Attendance`/`GuestAttendance`. 409 `NOT_CHECKED_IN`, 409 `BENEFIT_TAKEN` (ada `BenefitRedemption`), 403 `UNDO_NOT_ALLOWED` (SCANNER bukan pencatat atau lewat 5 menit), 404 `NOT_FOUND`. Audit `CHECK_IN_UNDONE` berisi waktu + petugas asli dan alasan.
+3. UI: scanner (tombol "Batalkan check-in" di kartu "Masuk" dan kartu "Sudah check-in" bila diizinkan), panel Peserta (Tindakan admin) dan Guest list (baris tamu hadir). Setelah dibatalkan, peserta/tamu bisa di-scan ulang.
+4. Tanpa migration. Tes: admin undo → scan ulang READY; scanner milik sendiri ≤ 5 menit OK, milik orang lain / > 5 menit 403; benefit → 409; belum check-in → 409; batal peserta setelah undo diizinkan.
 
 ### Urutan yang disarankan
 OWN-1208-1 (batalkan/hapus) → OWN-1209-1 (kuota) → OWN-1209-2 (notifikasi) → OWN-1208-2 (laporan, memakai aturan kuota baru). Deploy: backend (+ migration OWN-1209-2 oleh owner) lalu frontend.

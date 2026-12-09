@@ -7,7 +7,7 @@ import { GuestListPanel } from "./guest-list-panel";
 export function AdminGuests() {
   return (
     <AdminShell active="guests" title="Guest list">
-      {(session) => <GuestListPanel csrfToken={session.csrfToken} canManage={session.admin.role !== "SCANNER"} />}
+      {(session) => <GuestListPanel csrfToken={session.csrfToken} canManage={session.admin.role !== "SCANNER"} role={session.admin.role} adminEmail={session.admin.email} />}
     </AdminShell>
   );
 }
