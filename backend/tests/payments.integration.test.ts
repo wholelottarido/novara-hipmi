@@ -144,6 +144,66 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
     expect((await registrations.statusByToken(token))?.latestProof).toMatchObject({ version: 2, status: "PENDING" });
   });
 
+  it("the proof upload takes the slot: the last slot goes to exactly one of concurrent uploads, a rejection frees it", async () => {
+    await db.category.updateMany({ where: { eventId }, data: { quota: 1 } });
+    const people = await Promise.all(["s1", "s2", "s3", "s4"].map((name) => register(`${name}@example.test`)));
+    // Signing up alone took no slot, so all four could register and still see one slot left.
+    expect((await registrations.statusByToken(people[0]?.view.accessToken ?? ""))?.slots).toEqual({ left: 1, full: false });
+
+    const uploads = await Promise.allSettled(
+      people.map((person) => registrations.uploadProof({ token: person.view.accessToken, bytes: PNG, declaredType: "image/png", fileName: "s.png" }))
+    );
+    expect(uploads.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(uploads.flatMap((result) => (result.status === "rejected" ? [(result.reason as { code: string }).code] : []))).toEqual(Array(3).fill("CATEGORY_FULL"));
+    const winner = people[uploads.findIndex((result) => result.status === "fulfilled")];
+    const loser = people[uploads.findIndex((result) => result.status === "rejected")];
+    expect(await db.paymentProof.count({ where: { paymentAttempt: { registration: { eventId } } } })).toBe(1);
+    expect(await registrations.statusByToken(loser?.view.accessToken ?? "")).toMatchObject({ canUploadProof: false, slots: { left: 0, full: true } });
+    // The winner keeps its own slot and may still replace its proof while under review.
+    expect((await registrations.statusByToken(winner?.view.accessToken ?? ""))?.slots).toEqual({ left: 0, full: false });
+    await registrations.uploadProof({ token: winner?.view.accessToken ?? "", bytes: PNG, declaredType: "image/png", fileName: "s2.png" });
+
+    const attempt = await attemptOf(winner?.view.publicRef ?? "");
+    await review.reject({ attemptId: attempt.id, proofId: attempt.proofs.at(-1)?.id ?? "", reason: "Nominal tidak sesuai", adminId });
+    expect(await registrations.statusByToken(loser?.view.accessToken ?? "")).toMatchObject({ canUploadProof: true, slots: { left: 1, full: false } });
+    await registrations.uploadProof({ token: loser?.view.accessToken ?? "", bytes: PNG, declaredType: "image/png", fileName: "s3.png" });
+    await expect(registrations.uploadProof({ token: winner?.view.accessToken ?? "", bytes: PNG, declaredType: "image/png", fileName: "s4.png" })).rejects.toMatchObject({ code: "CATEGORY_FULL" });
+  });
+
+  it("organizer notice: one email per uploaded proof to ADMIN_NOTIFY_EMAILS, without the proof file; skipped once reviewed", async () => {
+    const notifying = new RegistrationService({ db, secret: SECRET, holdHours: 24, storage, tickets, notifyAdminsOnProof: true });
+    const { view } = await register("notify@example.test");
+    const notices = () => db.emailOutbox.findMany({ where: { registration: { publicRef: view.publicRef }, kind: "ADMIN_PAYMENT_NOTIFICATION" }, orderBy: { createdAt: "asc" } });
+    await notifying.uploadProof({ token: view.accessToken, bytes: PNG, declaredType: "image/png", fileName: "rahasia-bukti.png" });
+    expect(await notices()).toHaveLength(1);
+    await notifying.uploadProof({ token: view.accessToken, bytes: PNG, declaredType: "image/png", fileName: "rahasia-bukti-2.png" });
+    const rows = await notices();
+    expect(rows).toHaveLength(2);
+    // Without the option (env empty) nothing is queued.
+    const quiet = await register("quiet@example.test");
+    await registrations.uploadProof({ token: quiet.view.accessToken, bytes: PNG, declaredType: "image/png", fileName: "q.png" });
+    expect(await db.emailOutbox.count({ where: { registration: { publicRef: quiet.view.publicRef }, kind: "ADMIN_PAYMENT_NOTIFICATION" } })).toBe(0);
+
+    const organizers = ["panitia1@example.test", "panitia2@example.test"];
+    const renderer = new EmailRenderer(db, { siteUrl: "https://hipmi.example.test/", accessTokenFor: (key) => registrations.accessTokenFor(key), tickets, adminNotifyEmails: organizers });
+    const row = rows[1] ?? rows[0];
+    const rendered = await renderer.render({ id: row?.id ?? "", kind: "ADMIN_PAYMENT_NOTIFICATION", registrationId: row?.registrationId ?? null, guestId: null });
+    if (!("message" in rendered)) throw new Error(`skipped: ${rendered.skip}`);
+    expect(rendered.message.to).toBe(organizers.join(", "));
+    expect(rendered.message.subject).toContain(view.publicRef);
+    expect(rendered.message.html).toContain("https://hipmi.example.test/admin/payments");
+    expect(rendered.message.html).toContain("Bukti ke-2");
+    expect(rendered.message.html).not.toContain("rahasia-bukti");
+    expect(rendered.message.attachments.filter((file) => file.cid !== "event-header")).toHaveLength(0);
+    expect(rendered.message.html).not.toContain("akses=");
+
+    const unset = new EmailRenderer(db, { siteUrl: "https://hipmi.example.test/", accessTokenFor: (key) => registrations.accessTokenFor(key), tickets });
+    expect(await unset.render({ id: row?.id ?? "", kind: "ADMIN_PAYMENT_NOTIFICATION", registrationId: row?.registrationId ?? null, guestId: null })).toEqual({ skip: "ADMIN_NOTIFY_EMAILS belum diisi" });
+    const attempt = await attemptOf(view.publicRef);
+    await review.reject({ attemptId: attempt.id, proofId: attempt.proofs.at(-1)?.id ?? "", reason: "Nominal tidak sesuai", adminId });
+    expect(await renderer.render({ id: row?.id ?? "", kind: "ADMIN_PAYMENT_NOTIFICATION", registrationId: row?.registrationId ?? null, guestId: null })).toEqual({ skip: "bukti sudah ditinjau" });
+  });
+
   it("refuses uploads without official bank details, after expiry, and for unknown tokens", async () => {
     const { view } = await register("b@example.test");
     await db.paymentSettings.update({ where: { eventId }, data: { manualBankConfig: { bankName: "x" } } }); // malformed = not configured
@@ -321,6 +381,9 @@ describe.skipIf(!url)("manual payment: proof upload and admin review (test datab
     expect(delivered.filter((message) => message.to === "mail@example.test")).toHaveLength(1);
     expect(delivered[0]).toMatchObject({ to: "mail@example.test", subject: expect.stringContaining(view.publicRef) as unknown });
     expect(delivered[0]?.html).toContain(`https://hipmi.example.test/tiket#akses=${view.accessToken}`);
+    // The unpaid confirmation must show the participant's registration number in the body, not only the subject.
+    expect(delivered[0]?.html).toMatch(new RegExp(`Nomor pendaftaran[\\s\\S]*${view.publicRef}`));
+    expect(delivered[0]?.text).toContain(view.publicRef);
     expect((await outbox())[0]).toMatchObject({ kind: "REGISTRATION_CONFIRMATION", status: "SENT", attempts: 1 });
 
     // Rejected, then approved before the worker ran: the rejection email is obsolete and skipped; the ticket email carries the QR.

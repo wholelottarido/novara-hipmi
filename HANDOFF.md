@@ -1,10 +1,19 @@
 # Current Handoff — HIPMI Padel × Novara
 
-- **Last updated:** 2026-12-08, Asia/Jakarta
+- **Last updated:** 2026-12-09, Asia/Jakarta
 - **Last agent:** Claude Code
 - **Branch:** `main`; commit awal disiapkan untuk remote `origin` https://github.com/wholelottarido/novara-hipmi.git (2026-12-06)
 - **Current phase:** Fondasi Fase 1–4 selesai; siap masuk Fase 5 (registrasi)
 - **Status:** IN_PROGRESS — Ringkasan (F08-T01), Peserta & Tiket (F08-T02), scanner (F09-T01) DONE 2026-12-07; OWN-1207-2 benefit bersama + prizepool DONE; OWN-1207-12 jadwal + countdown DONE; OWN-1207-1 rename BREAK THE COURT: VOLUME 1 DONE; berikutnya berikutnya penukaran benefit (F09-T03) / CSV (F09-T04)
+
+## Terbaru 2026-12-09
+
+- Selesai di kode + tes (belum di-push/deploy): OWN-1208-1 batalkan/hapus permanen terbatas peserta, OWN-1208-3 email konfirmasi dengan no. registrasi, OWN-1209-1 slot dihitung saat bukti diunggah/lunas, OWN-1209-2 email notifikasi panitia saat bukti masuk (env `ADMIN_NOTIFY_EMAILS`), OWN-1208-2 menu Laporan (`/admin/reports`, cetak/PDF + CSV), catatan cek folder Spam.
+- Tes terakhir: backend 119/119 (16 file, DB test lokal 5433), frontend vitest 26/26, `npm run lint` + tsc OK, `build:backend` + `build:frontend` OK.
+- Migration baru `20261209020000_admin_payment_notification` (enum `EmailKind`): sudah di DB test lokal; DB dev VPS menunggu izin owner + perbaikan tunnel; production dijalankan owner (`db:deploy`) SEBELUM backend baru jalan.
+- Tunnel dev putus: IP container postgres berubah ke 172.18.0.5. Owner perlu memperbarui `/etc/ssh/sshd_config.d/90-novara-tunnel.conf` + `authorized_keys` novara_tunnel di VPS, dan baris `LocalForward` di `~/.ssh/config` laptop.
+- Batasan: penukaran benefit belum punya alur/UI, jadi rekap benefit di laporan kosong sampai fitur itu ada.
+- Tindakan berikutnya: owner commit/push → tambah `ADMIN_NOTIFY_EMAILS` di env backend EasyPanel → `db:deploy` production → deploy backend → deploy frontend → uji pendaftaran (TEST) + unggah bukti + cek email panitia, lalu hapus data uji lewat fitur OWN-1208-1.
 
 ## Terbaru 2026-12-08
 

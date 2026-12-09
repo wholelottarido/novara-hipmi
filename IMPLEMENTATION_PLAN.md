@@ -82,6 +82,11 @@ Fakta resmi dari poster (menggantikan nilai TBA terkait; tetap dapat diubah lewa
 | OWN-1207-10 | Tiket saya: buka dengan nomor pendaftaran (tanpa salin tautan) | F05-T04 | Nomor pendaftaran + email pendaftar (spesifikasi melarang akses dengan ID saja), rate limit per IP & per nomor, pesan generik; tautan tidak lagi ditampilkan di formulir | DONE |
 | OWN-1207-11 | Undangan tamu dengan QR lewat email | F09-T02,F07-T03 | Migrasi aditif (Guest.email/kode QR, EmailOutbox.guestId, GUEST_INVITATION) disetujui owner untuk VPS dev; undangan otomatis saat tamu ditambah + kirim ulang (ganti email → QR lama tidak berlaku); tamu tetap verifikasi identitas di pintu | DONE |
 | OWN-1207-12 | Jadwal acara + countdown: placeholder Sabtu 12 Des 2026 15.00–21.00 WIB (tanggal belum final), dipakai di landing, tiket, Tiket Saya, email; harga Fun Match Rp175.000 sesuai poster | F08-T03,F07 | Admin mengisi tanggal/jam/venue/technical meeting + tanda final; section "Save the date" + countdown; jadwal + catatan "dapat berubah" di tiket & email | DONE (2026-12-07) |
+| OWN-1208-1 | Admin: batalkan peserta + hapus permanen terbatas (keputusan owner 2026-12-08) | F08-T02 | Batalkan (semua status kecuali sudah check-in): status CANCELLED, slot kembali, tiket dicabut, attempt pending dibatalkan, email antrean dibatalkan, alasan wajib, audit. Hapus permanen hanya bila belum pernah bayar/tiket/check-in/benefit; hapus bukti & file; alasan wajib; audit tanpa data pribadi | DONE |
+| OWN-1208-2 | Laporan: berita acara, keuangan, daftar hadir & rekap peserta, rekap benefit & tamu (halaman cetak/PDF + CSV) | F08-T04 | Halaman /admin/reports (ADMIN/DEVELOPER), angka dari server, CSV aman formula-injection + BOM UTF-8, print stylesheet, audit unduhan | DONE |
+| OWN-1208-3 | Email otomatis setelah kirim pendaftaran | F07-T03 | Sudah ada (REGISTRATION_CONFIRMATION diantrekan saat create); verifikasi di production | DONE |
+| OWN-1209-1 | Slot hanya terpakai setelah bukti diunggah / lunas (keputusan owner 2026-12-09) | F05-T02 | Pendaftar yang belum unggah bukti tidak memakan kuota; slot terpakai = CONFIRMED + menunggu verifikasi; unggah bukti ditolak bila kuota penuh (dengan lock); counter publik + admin memakai aturan yang sama; tes slot terakhir bersamaan | DONE |
+| OWN-1209-2 | Email notifikasi panitia setiap bukti transfer diunggah (keputusan owner 2026-12-09) | F07-T03 | Penerima dari env `ADMIN_NOTIFY_EMAILS` (tidak di Git); 1 email per unggahan (idempotent), lewat outbox; isi tanpa file bukti; link ke menu Pembayaran | DONE |
 
 ## Locked implementation decisions
 
@@ -99,3 +104,77 @@ Fakta resmi dari poster (menggantikan nilai TBA terkait; tetap dapat diubah lewa
 ## Definition of done
 
 A task is `DONE` only when implementation exists, acceptance criteria are satisfied, relevant commands and actual outcomes are recorded, public contracts/documentation are updated, and `HANDOFF.md` identifies the next specific task. Missing external facts remain explicit launch gates rather than fabricated configuration.
+
+## Rencana OWN-1208 — hapus peserta, laporan, email konfirmasi (disusun 2026-12-08, belum dikerjakan)
+
+Keputusan owner 2026-12-08: (1) "Batalkan + hapus permanen terbatas"; (2) empat laporan: berita acara, laporan keuangan, daftar hadir & rekap peserta, rekap benefit & tamu; (3) format halaman cetak (PDF lewat print browser) + CSV. Tidak ada migration schema yang diperlukan.
+
+### OWN-1208-1 — Batalkan / hapus peserta (backend + admin)
+
+Aturan bersama (satu fungsi `adminActionsOf`, dipakai tombol panel dan guard API):
+- **Batalkan** boleh untuk semua pendaftaran kecuali yang sudah CANCELLED atau sudah check-in.
+- **Hapus permanen** hanya bila belum pernah bayar: tidak ada attempt PAID/REFUNDED, tidak ada bukti APPROVED, tidak ada tiket, status bukan CONFIRMED, tidak ada benefit.
+
+Backend (`backend/src/modules/participants/`):
+1. Kontrak: `participantCancelRequestSchema` dan `participantDeleteRequestSchema` (`reason` 5–300 karakter). `ParticipantDetailView` ditambah `cancellation {at, by, reason}` (dibaca dari audit log) dan `actions {canCancel, cancelBlockedReason, canDelete, deleteBlockedReason}`.
+2. `ParticipantService.cancel` dalam satu transaksi dengan `SELECT ... FOR UPDATE`: status → CANCELLED (slot kembali); attempt terbuka → CANCELLED; bukti PENDING → REJECTED dengan alasan; tiket ISSUED → REVOKED; email QUEUED → CANCELLED; audit `PARTICIPANT_CANCELLED` (status lama, paid, refundToHandle). Attempt PAID tetap PAID supaya laporan keuangan menampilkannya sebagai "refund perlu ditangani" (refund manual oleh panitia).
+3. `ParticipantService.remove` dalam satu transaksi: hapus PaymentProof, PaymentAttempt, EmailOutbox, Registration (TeamMember + FollowProof ikut cascade); audit `PARTICIPANT_DELETED` tanpa nama/email/WA (hanya publicRef, kategori, delegasi, status, nominal attempt, jumlah file). File bukti/follow di private storage dihapus setelah commit. `ParticipantService` menerima `storage` (wiring di `server.ts`).
+4. Route ADMIN/DEVELOPER, CSRF, no-store: `POST /api/v1/admin/participants/:id/cancel` dan `POST /api/v1/admin/participants/:id/delete` (body `{reason}`); 404 / 409 (`ALREADY_CANCELLED`, `ALREADY_CHECKED_IN`, `HAS_PAYMENT_RECORDS`) / 422.
+5. Tes integrasi (DB test lokal): batalkan peserta belum bayar dan sudah bayar (tiket dicabut, slot kembali, QR ditolak scanner, email antrean batal); tolak batal setelah check-in; hapus peserta belum bayar (baris + file hilang, audit tanpa PII); tolak hapus peserta yang sudah bayar; SCANNER 403; alasan kosong 422.
+
+Frontend (`participants-panel.tsx`, `lib/admin-participants.ts`):
+6. Di panel detail: tombol "Batalkan pendaftaran" dan "Hapus permanen" (danger, hanya muncul bila `actions` mengizinkan; bila tidak, tampil alasan). Dialog konfirmasi aksesibel dengan alasan wajib; hapus permanen meminta mengetik nomor registrasi. Setelah sukses: refresh daftar + statistik, toast status. Tampilkan blok "Dibatalkan oleh … · alasan" pada peserta CANCELLED.
+
+### OWN-1208-2 — Laporan (halaman cetak + CSV)
+
+DONE 2026-12-09. Implementasi akhir sedikit berbeda dari rencana: satu endpoint JSON `GET /api/v1/admin/reports` dan CSV `GET /api/v1/admin/reports/:kind.csv` dengan `kind` = `participants` | `finance` | `benefits` | `guests`; pemisah `;` (Excel lokal Indonesia). Nomor halaman mengikuti opsi header/footer browser saat cetak.
+
+Backend modul baru `backend/src/modules/reports/` (ADMIN/DEVELOPER, no-store, audit `REPORT_EXPORTED` per unduhan CSV):
+1. `GET /api/v1/admin/reports/summary` — JSON untuk keempat laporan (angka dihitung server, hanya acara terbaru).
+2. `GET /api/v1/admin/reports/:kind.csv` (`finance`, `attendance`, `benefits`) — UTF-8 dengan BOM agar terbuka rapi di Excel, setiap sel diawali `'` bila dimulai `= + - @` tab/CR (anti formula injection), nama file berisi tanggal.
+
+Isi laporan:
+- **Berita acara**: nama acara, tanggal, venue; jumlah pendaftar per kategori dan status; jumlah hadir (peserta + tamu); ringkasan pembayaran terverifikasi; catatan kejadian (input bebas di halaman, tidak disimpan); kolom tanda tangan (Ketua Pelaksana, Bendahara, perwakilan HIPMI PT UNJ — nama diisi manual saat cetak).
+- **Laporan keuangan**: pendapatan terverifikasi (attempt PAID) per kategori dan per delegasi, dipisah harga tiket dan biaya admin; menunggu verifikasi; ditolak/kedaluwarsa/dibatalkan; daftar "sudah bayar lalu dibatalkan" (refund perlu ditangani); rincian per transaksi (no. registrasi, nama/tim, kategori, delegasi, metode, nominal, referensi bank, tanggal verifikasi, verifikator).
+- **Daftar hadir & rekap peserta**: per kategori; tim + anggota / nama; delegasi & instansi; WA; status bayar; waktu check-in dan petugas; kolom paraf kosong untuk versi cetak.
+- **Rekap benefit & tamu**: pengambilan benefit per jenis (peserta dan tamu, waktu, petugas); daftar tamu dengan status undangan dan check-in.
+
+Frontend:
+3. Menu baru "Laporan" (`/admin/reports`, ADMIN/DEVELOPER) di `admin-nav.ts`; tab empat laporan; tombol "Cetak / Simpan PDF" (`window.print()`) dan "Unduh CSV".
+4. Stylesheet `@media print`: sembunyikan shell admin/tombol, A4, kop "HIPMI BEYOND THE COURT", tabel tidak terpotong di tengah baris, nomor halaman, tanggal cetak. Tanpa library PDF tambahan.
+5. Tes: unit CSV escaping + agregasi angka (cocok dengan dashboard), integrasi akses (SCANNER 403, tanpa sesi 401), dan cek visual cetak di desktop.
+
+### OWN-1208-3 — Email konfirmasi setelah pendaftaran
+
+Sudah terimplementasi: `REGISTRATION_CONFIRMATION` diantrekan di outbox saat pendaftaran dibuat dan dikirim oleh outbox worker. Yang tersisa: verifikasi di production dengan satu pendaftaran uji berlabel (TEST) setelah event dipublikasikan, cek status email di detail peserta, lalu batalkan/hapus data uji itu memakai fitur OWN-1208-1. Di lokal, email hanya terkirim ke alamat di `EMAIL_DEV_ALLOWLIST`.
+
+### Urutan dan deploy
+
+OWN-1208-1 → OWN-1208-2 → OWN-1208-3. Setelah selesai: deploy backend dulu, lalu frontend (tanpa migration). Draft awal kode OWN-1208-1 (belum dites) tersimpan sebagai patch di luar repo (scratchpad sesi agen), boleh dipakai ulang atau ditulis ulang.
+
+## Rencana OWN-1209 — kuota berbasis bukti bayar + notifikasi panitia (draft owner 2026-12-09, belum dikerjakan)
+
+Owner masih menyusun draft perubahan; bagian ini dapat bertambah.
+
+### OWN-1209-1 — Slot hanya terpakai oleh peserta yang sudah mengunggah bukti atau lunas
+
+Keputusan owner: "Dihitung saat bukti diunggah". Pendaftar yang baru mengisi formulir tidak mengurangi slot.
+1. `slotHoldingWhere` (event-settings.ts) menjadi: status CONFIRMED, atau NEEDS_REVIEW, atau PENDING yang punya attempt `PENDING_VERIFICATION`. Aturan yang sama dipakai counter landing, pendaftaran, dashboard, menu Peserta dan laporan.
+2. Pendaftaran baru hanya ditolak bila slot terpakai sudah sama dengan kuota. Pendaftar yang belum bayar tetap mendapat batas waktu bayar (untuk merapikan data), tetapi batas itu tidak lagi menahan slot.
+3. Unggah bukti (`uploadProof`): dalam transaksi dengan lock baris kategori, hitung slot terpakai (tidak termasuk pendaftar itu sendiri). Bila penuh, tolak dengan pesan jelas "Slot kategori ini sudah penuh", dan email peserta tidak dikirimi apa pun yang menyesatkan. Unggah ulang setelah ditolak juga melewati cek ini.
+4. Bukti ditolak / persetujuan dibatalkan / pendaftaran dibatalkan langsung mengembalikan slot.
+5. Halaman pembayaran menampilkan sisa slot terkini dan peringatan "pastikan slot masih tersedia sebelum transfer", agar peserta tidak transfer saat slot habis. Risiko tersisa (peserta sudah transfer lalu slot habis sebelum ia mengunggah) ditangani refund manual panitia; dicatat di laporan keuangan.
+6. Tes: pendaftar belum bayar tidak memakan slot; slot terakhir diperebutkan dua unggahan bersamaan → hanya satu diterima; tolak bukti mengembalikan slot; counter publik konsisten.
+Tanpa migration.
+
+### OWN-1209-2 — Email notifikasi ke panitia saat bukti transfer masuk
+
+Keputusan owner: kirim saat bukti diunggah (termasuk unggah ulang); penerima disimpan di env backend.
+1. Env baru `ADMIN_NOTIFY_EMAILS` (daftar dipisah koma, divalidasi) di `backend/.env`, `.env.example` (placeholder) dan env EasyPanel `backend`. Dua alamat dari owner; tidak ditulis di Git/dokumentasi.
+2. Enum `EmailKind` ditambah `ADMIN_PAYMENT_NOTIFICATION` → **migration** (hanya `ALTER TYPE ... ADD VALUE`). Migration DB dev VPS perlu izin owner; production dijalankan owner (`db:deploy`).
+3. Saat bukti tersimpan, dalam transaksi yang sama dibuat satu baris outbox `admin-proof:<proofId>` (idempotent). Worker merender email ke semua alamat `ADMIN_NOTIFY_EMAILS`: subjek "Bukti transfer masuk — REG-…", isi no. registrasi, kategori, delegasi, nominal, versi bukti (unggahan ke-n), waktu, tombol ke `/admin/payments`. Tanpa lampiran bukti, tanpa WA. Bila env kosong, baris dilewati dengan alasan jelas.
+4. Di lokal tetap mengikuti `EMAIL_DEV_ALLOWLIST`.
+5. Tes: satu unggahan = satu notifikasi (juga saat worker berjalan bersamaan); unggah ulang = notifikasi baru; env kosong → dilewati; isi email tidak memuat file bukti.
+
+### Urutan yang disarankan
+OWN-1208-1 (batalkan/hapus) → OWN-1209-1 (kuota) → OWN-1209-2 (notifikasi) → OWN-1208-2 (laporan, memakai aturan kuota baru). Deploy: backend (+ migration OWN-1209-2 oleh owner) lalu frontend.

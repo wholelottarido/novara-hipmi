@@ -101,6 +101,20 @@ export function PaymentSection({ data, onUpdated }: { data: RegistrationStatusVi
         </p>
       )}
 
+      {!underReview && data.slots ? (
+        data.slots.full ? (
+          <Alert tone="danger" title="Slot kategori ini sudah penuh">
+            Semua slot sudah terisi peserta yang membayar. <strong>Jangan transfer.</strong> Slot bisa terbuka lagi bila ada pembayaran yang
+            ditolak atau dibatalkan; muat ulang halaman ini nanti. Bila sudah terlanjur transfer, hubungi panitia.
+          </Alert>
+        ) : (
+          <p className="slot-note">
+            Sisa slot saat ini: <strong>{data.slots.left}</strong>. Slot baru menjadi milikmu setelah bukti transfer diunggah, jadi pastikan
+            slot masih tersedia sebelum transfer.
+          </p>
+        )
+      ) : null}
+
       {rejected ? (
         <Alert tone="danger" title="Bukti pembayaran ditolak panitia">
           Alasan: {proof.rejectionReason ?? "-"}. Unggah bukti yang benar sebelum batas pembayaran.

@@ -31,6 +31,8 @@ export interface RegistrationServiceOptions {
   storage?: PrivateStorage;
   /** Decrypts stored ticket tokens to show the participant's QR. */
   tickets?: TicketCrypto;
+  /** Queue an organizer email for every uploaded transfer proof (OWN-1209-2; on when ADMIN_NOTIFY_EMAILS is set). */
+  notifyAdminsOnProof?: boolean;
   now?: () => Date;
 }
 
@@ -75,6 +77,8 @@ const isUniqueViolation = (error: unknown) =>
   typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P2002";
 
 const unavailable = (code: string, message: string) => new AppError({ status: 409, code, message });
+const categoryFull = () =>
+  unavailable("CATEGORY_FULL", "Slot kategori ini sudah penuh, jadi bukti transfer tidak bisa diterima. Jangan transfer; bila sudah terlanjur, hubungi panitia.");
 
 export class RegistrationService {
   private readonly db: Database;
@@ -83,6 +87,7 @@ export class RegistrationService {
   private readonly now: () => Date;
   private readonly storage: PrivateStorage | undefined;
   private readonly tickets: TicketCrypto | undefined;
+  private readonly notifyAdminsOnProof: boolean;
 
   constructor(options: RegistrationServiceOptions) {
     if (options.secret.length < 32) throw new Error("Registration secret minimal 32 karakter.");
@@ -92,6 +97,7 @@ export class RegistrationService {
     this.now = options.now ?? (() => new Date());
     this.storage = options.storage;
     this.tickets = options.tickets;
+    this.notifyAdminsOnProof = options.notifyAdminsOnProof ?? false;
   }
 
   /** Deterministic per idempotency key, unguessable without the server secret (256-bit HMAC). */
@@ -118,7 +124,7 @@ export class RegistrationService {
 
         // Serialize everyone competing for this category's slots.
         await tx.$queryRaw`SELECT id FROM "Category" WHERE id = ${category.id}::uuid FOR UPDATE`;
-        const used = await tx.registration.count({ where: { categoryId: category.id, ...slotHoldingWhere(now) } });
+        const used = await tx.registration.count({ where: { categoryId: category.id, ...slotHoldingWhere() } });
         const availability = computeAvailability({
           eventStatus: event.status,
           active: category.active,
@@ -252,6 +258,18 @@ export class RegistrationService {
     return row?.id ?? null;
   }
 
+  /**
+   * `left` = slots nobody holds yet; `full` = no slot for `selfId` (a registration that already holds one, e.g. a
+   * re-upload while under review, keeps it).
+   */
+  private async slotsFor(client: Pick<Database, "registration">, categoryId: string, quota: number, selfId: string): Promise<{ left: number; full: boolean }> {
+    const [others, self] = await Promise.all([
+      client.registration.count({ where: { categoryId, id: { not: selfId }, ...slotHoldingWhere() } }),
+      client.registration.count({ where: { id: selfId, ...slotHoldingWhere() } })
+    ]);
+    return { left: Math.max(0, quota - others - self), full: others >= quota };
+  }
+
   async statusByToken(token: string): Promise<RegistrationStatusView | null> {
     const row = await this.db.registration.findUnique({
       where: { accessTokenHash: hashAccessToken(token) },
@@ -268,9 +286,11 @@ export class RegistrationService {
         modeSnapshot: true,
         reservationExpiresAt: true,
         createdAt: true,
+        id: true,
+        categoryId: true,
         followProofs: { select: { account: true, uploadedAt: true } },
         event: { select: { title: true, ...scheduleSelect, paymentSettings: { select: { manualBankConfig: true } } } },
-        category: { select: { type: true, title: true } },
+        category: { select: { type: true, title: true, quota: true } },
         teamMembers: { select: { name: true }, orderBy: { sortOrder: "asc" } },
         ticket: { select: { status: true, issuedAt: true } },
         paymentAttempts: {
@@ -293,6 +313,7 @@ export class RegistrationService {
     const awaitingManual = row.modeSnapshot === "MANUAL" && row.status === "PENDING" && !expired;
     const instructions = awaitingManual ? readManualBank(row.event.paymentSettings?.manualBankConfig) : null;
     const qris = awaitingManual ? readManualQris(row.event.paymentSettings?.manualBankConfig) : null;
+    const slots = awaitingManual ? await this.slotsFor(this.db, row.categoryId, row.category.quota, row.id) : null;
     return {
       publicRef: row.publicRef,
       status: expired ? "EXPIRED" : row.status,
@@ -314,7 +335,8 @@ export class RegistrationService {
       latestProof: proof
         ? { version: proof.version, status: proof.status, uploadedAt: proof.uploadedAt.toISOString(), originalName: proof.originalName, rejectionReason: proof.rejectionReason }
         : null,
-      canUploadProof: Boolean((instructions || qris) && payment && UPLOADABLE_ATTEMPT.has(payment.status) && allFollowed(row.followProofs)),
+      canUploadProof: Boolean((instructions || qris) && payment && UPLOADABLE_ATTEMPT.has(payment.status) && allFollowed(row.followProofs) && !slots?.full),
+      slots: slots ? { left: slots.left, full: slots.full } : null,
       whatsapp: row.whatsapp,
       followProofs: followProofMap(row.followProofs),
       canUploadFollowProof: row.status === "PENDING" && !expired,
@@ -327,7 +349,8 @@ export class RegistrationService {
   /**
    * Stores a transfer proof for the registration behind `token` (F06-T02).
    * An upload never marks a payment as paid: it only moves the attempt to PENDING_VERIFICATION for an admin.
-   * While under verification the slot stays held (reservationExpiresAt = null); a rejection restarts the hold.
+   * The upload is what takes a slot (OWN-1209-1): it is refused when the category is already full with paid or
+   * under-review registrations. A rejection frees the slot again and restarts the payment deadline.
    */
   async uploadProof(input: { token: string; bytes: Buffer; declaredType: string | undefined; fileName: string | undefined }): Promise<{ registrationId: string; version: number }> {
     if (!this.storage) throw new Error("Private storage belum dikonfigurasi.");
@@ -338,6 +361,8 @@ export class RegistrationService {
         status: true,
         modeSnapshot: true,
         reservationExpiresAt: true,
+        categoryId: true,
+        category: { select: { quota: true } },
         event: { select: { paymentSettings: { select: { manualBankConfig: true } } } },
         paymentAttempts: { select: { id: true, status: true }, orderBy: { createdAt: "desc" }, take: 1 },
         followProofs: { select: { account: true } }
@@ -362,6 +387,9 @@ export class RegistrationService {
       throw unavailable("PAYMENT_NOT_CONFIGURED", "Rekening/QRIS resmi belum tersedia. Jangan bayar sebelum instruksi resmi tampil.");
     }
 
+    // Cheap early answer; the authoritative check runs again under the category lock below.
+    if ((await this.slotsFor(this.db, registration.categoryId, registration.category.quota, registration.id)).full) throw categoryFull();
+
     if (input.bytes.length === 0) throw new AppError({ status: 422, code: "PROOF_EMPTY", message: "Pilih file bukti transfer." });
     if (input.bytes.length > PROOF_MAX_BYTES) throw new AppError({ status: 413, code: "PAYLOAD_TOO_LARGE", message: "Ukuran file maksimal 5 MB." });
     const kind = detectProofKind(input.bytes);
@@ -372,14 +400,17 @@ export class RegistrationService {
     const stored = await this.storage.saveProof(input.bytes, kind);
     try {
       const version = await this.db.$transaction(async (tx) => {
-        // Serialize uploads/reviews of this attempt.
+        // Serialize everyone competing for this category's slots (same lock as registration), then this attempt.
+        await tx.$queryRaw`SELECT id FROM "Category" WHERE id = ${registration.categoryId}::uuid FOR UPDATE`;
+        if ((await this.slotsFor(tx, registration.categoryId, registration.category.quota, registration.id)).full) throw categoryFull();
         await tx.$queryRaw`SELECT id FROM "PaymentAttempt" WHERE id = ${attempt.id}::uuid FOR UPDATE`;
         const fresh = await tx.paymentAttempt.findUniqueOrThrow({ where: { id: attempt.id }, select: { status: true } });
         if (!UPLOADABLE_ATTEMPT.has(fresh.status)) throw unavailable("PROOF_NOT_ALLOWED", "Pembayaran ini sedang atau sudah diproses.");
         const last = await tx.paymentProof.findFirst({ where: { paymentAttemptId: attempt.id }, orderBy: { version: "desc" }, select: { version: true } });
         const next = (last?.version ?? 0) + 1;
         await tx.paymentProof.updateMany({ where: { paymentAttemptId: attempt.id, status: "PENDING" }, data: { status: "SUPERSEDED" } });
-        await tx.paymentProof.create({
+        const created = await tx.paymentProof.create({
+          select: { id: true },
           data: {
             paymentAttemptId: attempt.id,
             version: next,
@@ -392,6 +423,10 @@ export class RegistrationService {
         });
         await tx.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "PENDING_VERIFICATION" } });
         await tx.registration.update({ where: { id: registration.id }, data: { reservationExpiresAt: null } });
+        if (this.notifyAdminsOnProof) {
+          // Same transaction as the proof: one organizer notice per upload, never lost, never doubled.
+          await tx.emailOutbox.create({ data: { registrationId: registration.id, kind: "ADMIN_PAYMENT_NOTIFICATION", idempotencyKey: `admin-proof:${created.id}` } });
+        }
         return next;
       });
       return { registrationId: registration.id, version };

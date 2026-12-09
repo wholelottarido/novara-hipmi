@@ -13,7 +13,8 @@ import { formatRupiah } from "@/lib/format";
 import { AmountRows } from "./amount-rows";
 import { PaymentSection } from "./payment-section";
 import { ACCESS_FRAGMENT, exchangeAccessToken, fetchMyRegistration, forgetRegistration, lookupRegistration } from "@/lib/registrations";
-import { TicketCard } from "./ticket-card";
+import { TicketCard } from "./ticket-card";
+
 import { VenueLink } from "@/components/venue-link";
 
 type State =
@@ -23,7 +24,7 @@ type State =
   | { kind: "error"; message: string };
 
 const STATUS: Record<RegistrationStatusView["status"], { label: string; tone: Tone; help: string }> = {
-  PENDING: { label: "Menunggu pembayaran", tone: "warning", help: "Slot kamu ditahan sampai batas waktu pembayaran." },
+  PENDING: { label: "Menunggu pembayaran", tone: "warning", help: "Slot baru menjadi milikmu setelah bukti transfer diunggah. Selesaikan sebelum batas waktu pembayaran." },
   NEEDS_REVIEW: { label: "Sedang ditinjau panitia", tone: "info", help: "Panitia sedang memeriksa pendaftaran ini." },
   CONFIRMED: { label: "Terkonfirmasi", tone: "success", help: "Pembayaran terverifikasi panitia. Tunjukkan tiket QR di bawah saat check-in." },
   EXPIRED: { label: "Reservasi kedaluwarsa", tone: "danger", help: "Batas waktu pembayaran terlewati dan slot sudah dilepas. Daftar ulang bila slot masih tersedia." },
@@ -165,7 +166,10 @@ export function TicketStatus() {
         </div>
         <div>
           <dt>Email</dt>
-          <dd>{data.email}</dd>
+          <dd>
+            {data.email}
+            <span className="ticket-sub">Konfirmasi dan tiket QR dikirim ke alamat ini. Tidak ada di Kotak Masuk? Cek folder Spam atau Promosi.</span>
+          </dd>
         </div>
         {data.whatsapp ? (
           <div>

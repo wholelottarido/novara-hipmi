@@ -1,4 +1,4 @@
-import { participantListQuerySchema, type AdminRole } from "@hipmi/contracts";
+import { participantCancelRequestSchema, participantDeleteRequestSchema, participantListQuerySchema, type AdminRole } from "@hipmi/contracts";
 import { Router, type Request, type RequestHandler } from "express";
 import { z } from "zod";
 import { hashClientIp } from "../../auth/admin-auth-http.js";
@@ -68,6 +68,38 @@ export function createParticipantRouter(options: {
     }
     response.status(result.kind === "queued" ? 202 : 200).json({ data: { queued: result.kind === "queued" } });
   });
+
+  router.post(
+    "/:id/cancel",
+    requireAdmin(...MANAGE_ROLES),
+    validate("params", idParams),
+    validate("body", participantCancelRequestSchema),
+    async (request, response) => {
+      const session = request.adminSession as StoredAdminSession;
+      const { id } = request.params as { id: string };
+      const { reason } = request.body as { reason: string };
+      const result = await service.cancel({ id, reason, adminId: session.admin.id, ipHash: hashClientIp(request, sessionSecret), ...requestIdOf(request) });
+      if (result.kind === "not-found") throw notFound();
+      if (result.kind === "blocked") throw new AppError({ status: 409, code: result.code, message: result.message });
+      response.status(200).json({ data: { publicRef: result.publicRef, refundToHandle: result.wasPaid } });
+    }
+  );
+
+  router.post(
+    "/:id/delete",
+    requireAdmin(...MANAGE_ROLES),
+    validate("params", idParams),
+    validate("body", participantDeleteRequestSchema),
+    async (request, response) => {
+      const session = request.adminSession as StoredAdminSession;
+      const { id } = request.params as { id: string };
+      const { reason } = request.body as { reason: string };
+      const result = await service.remove({ id, reason, adminId: session.admin.id, ipHash: hashClientIp(request, sessionSecret), ...requestIdOf(request) });
+      if (result.kind === "not-found") throw notFound();
+      if (result.kind === "blocked") throw new AppError({ status: 409, code: result.code, message: result.message });
+      response.status(200).json({ data: { publicRef: result.publicRef } });
+    }
+  );
 
   return router;
 }

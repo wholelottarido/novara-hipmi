@@ -15,6 +15,8 @@ import { createCheckInRouter } from "./modules/check-in/check-in-http.js";
 import type { CheckInService } from "./modules/check-in/check-in.js";
 import { createParticipantRouter } from "./modules/participants/participants-http.js";
 import type { ParticipantService } from "./modules/participants/participants.js";
+import { createReportRouter } from "./modules/reports/reports-http.js";
+import type { ReportService } from "./modules/reports/reports.js";
 import { createDashboardRouter } from "./modules/dashboard/dashboard-http.js";
 import type { DashboardService } from "./modules/dashboard/dashboard.js";
 import { createTicketAdminRouter } from "./modules/tickets/ticket-admin-http.js";
@@ -45,6 +47,8 @@ export interface AppDependencies {
   checkIn?: CheckInService;
   /** Participant list/detail/resend (F08-T02). */
   participants?: ParticipantService;
+  /** Berita acara, keuangan, daftar hadir, benefit & tamu (OWN-1208-2). */
+  reports?: ReportService;
   /** Ticket delivery status, resend, reissue. */
   ticketAdmin?: TicketAdminService;
   /** /admin overview (F08-T01). */
@@ -141,6 +145,12 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}) {
       app.use(
         "/api/v1/admin/participants",
         createParticipantRouter({ service: deps.participants, audit: deps.auth.audit, sessionSecret: deps.auth.sessionSecret, requireAdmin: adminAuth.requireAdmin })
+      );
+    }
+    if (deps.reports) {
+      app.use(
+        "/api/v1/admin/reports",
+        createReportRouter({ service: deps.reports, audit: deps.auth.audit, sessionSecret: deps.auth.sessionSecret, requireAdmin: adminAuth.requireAdmin })
       );
     }
     if (deps.dashboard) {

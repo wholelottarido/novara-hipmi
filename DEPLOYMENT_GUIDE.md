@@ -243,6 +243,8 @@ exit
 
 Lalu Deploy ulang. File berada di `/tmp` container EasyPanel: hilang bila container/VPS di-restart; ulangi langkah ini.
 
+Terulang lagi ±1 jam kemudian (ID container EasyPanel berganti `9687aae381f3` → `549ca4b67767`: container dibuat ulang, `/tmp` kosong). Owner menyimpan binary di `/root/mise/bin/mise` (dari `/root/mise-musl.tar.gz`) dan script `/root/fix-mise.sh` (cari container `easypanel.1`, `docker cp` ke `/tmp/railpack/mise/mise-2026.1.3`, `chmod +x`, `--version`). Bila error mise muncul: jalankan `/root/fix-mise.sh`, lalu Deploy. Perbaikan permanen belum ditentukan.
+
 ## Troubleshooting
 
 | Gejala | Penyebab umum | Tindakan |
@@ -340,6 +342,7 @@ SMTP_USER=<alamat pengirim>
 SMTP_PASS=<app password>
 EMAIL_FROM=HIPMI BEYOND THE COURT <alamat pengirim>
 EMAIL_WORKER_INTERVAL_SECONDS=30
+ADMIN_NOTIFY_EMAILS=<email panitia 1>,<email panitia 2>
 ```
 
 | Variabel | Catatan |
@@ -350,7 +353,8 @@ EMAIL_WORKER_INTERVAL_SECONDS=30
 | `FRONTEND_ORIGIN` / `PUBLIC_SITE_URL` | URL publik frontend (`https://`, tanpa garis miring akhir). Dipakai untuk CSRF/origin check dan link di email. Ubah saat domain final ada. |
 | `TRUST_PROXY_HOPS=1` | Satu reverse proxy (Traefik EasyPanel); rate limit dan cookie `secure` membaca IP/proto dari proxy. |
 | `EMAIL_*` / `SMTP_*` | `EMAIL_DEV_ALLOWLIST` diabaikan di production: email **sungguhan** terkirim ke peserta. Gmail memakai App Password. |
-| `REGISTRATION_HOLD_HOURS`, `PARTICIPANT_SESSION_DAYS` | Kebijakan sementara, konfirmasi panitia. |
+| `ADMIN_NOTIFY_EMAILS` | (OWN-1209-2) Email panitia, dipisah koma, yang menerima notifikasi "Bukti transfer masuk" setiap peserta mengunggah bukti. Kosong = tanpa notifikasi. Butuh migration `20261209020000_admin_payment_notification` (`db:deploy`) sebelum backend baru jalan. |
+| `REGISTRATION_HOLD_HOURS`, `PARTICIPANT_SESSION_DAYS` | Kebijakan sementara, konfirmasi panitia. Batas waktu bayar tidak lagi menahan slot (OWN-1209-1); slot terpakai saat bukti diunggah. |
 
 Jangan isi `TEST_DATABASE_URL`, `HIPMI_ALLOW_PRODUCTION_DB`, `MIDTRANS_*` atau password admin di environment service.
 

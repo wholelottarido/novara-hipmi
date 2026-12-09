@@ -447,7 +447,7 @@ function ReviewDialog({
             ) : item.status === "PAID" && mode === "revoke" ? (
               <>
                 <Alert tone="warning" title="Batalkan persetujuan?">
-                  Pembayaran menjadi ditolak dan pendaftaran kembali menunggu pembayaran (slot ditahan lagi). Peserta melihat alasan ini dan bisa
+                  Pembayaran menjadi ditolak dan pendaftaran kembali menunggu pembayaran (slot dilepas sampai peserta mengunggah bukti baru). Peserta melihat alasan ini dan bisa
                   mengunggah bukti baru. Referensi mutasi dilepas.
                 </Alert>
                 <TextAreaField

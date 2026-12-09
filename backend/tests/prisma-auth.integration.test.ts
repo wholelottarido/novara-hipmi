@@ -241,11 +241,13 @@ describe.skipIf(!url)("admin auth against PostgreSQL (test database)", () => {
       data: [
         registration("CONFIRMED", null, 1),
         registration("NEEDS_REVIEW", null, 2),
-        registration("PENDING", new Date(now.getTime() + 60_000), 3),
-        registration("PENDING", new Date(now.getTime() - 60_000), 4), // expired hold: not counted
+        registration("PENDING", new Date(now.getTime() + 60_000), 3), // proof uploaded below: counted
+        registration("PENDING", new Date(now.getTime() + 60_000), 4), // form only, no proof: not counted (OWN-1209-1)
         registration("CANCELLED", null, 5) // not counted
       ]
     });
+    const withProof = await db.registration.findFirstOrThrow({ where: { eventId: event.id, publicRef: { endsWith: "-3" } }, select: { id: true } });
+    await db.paymentAttempt.create({ data: { registrationId: withProof.id, provider: "MANUAL", amountIdr: 100000, status: "PENDING_VERIFICATION" } });
     try {
       const draft = await repo.read(now);
       const t0 = draft?.categories.find((category) => category.type === "TOURNAMENT");
@@ -326,6 +328,7 @@ describe.skipIf(!url)("admin auth against PostgreSQL (test database)", () => {
       const again = await repo.read(now);
       await expect(repo.updateEventStatus({ status: "PUBLISHED", expectedUpdatedAt: again?.event.updatedAt ?? "", now })).rejects.toMatchObject({ code: "NOTHING_TO_PUBLISH" });
     } finally {
+      await db.paymentAttempt.deleteMany({ where: { registration: { eventId: event.id } } });
       await db.registration.deleteMany({ where: { eventId: event.id } });
       await db.event.delete({ where: { id: event.id } });
     }

@@ -93,7 +93,9 @@ export class AllowlistTransport implements MailTransport {
   }
 
   send(message: MailMessage): Promise<"smtp" | "preview"> {
-    return this.allowed.has(message.to.trim().toLowerCase()) ? this.real.send(message) : this.preview.send(message);
+    // Several recipients (organizer notices): real mail only when every one of them is allowlisted.
+    const recipients = message.to.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+    return recipients.length > 0 && recipients.every((item) => this.allowed.has(item)) ? this.real.send(message) : this.preview.send(message);
   }
 }
 

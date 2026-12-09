@@ -149,21 +149,32 @@ describe.skipIf(!url)("registration against PostgreSQL (test database)", () => {
     await expect(service.create({ ...body, email: "lain@example.test" })).rejects.toMatchObject({ code: "IDEMPOTENCY_MISMATCH" });
   });
 
-  it("gives the last slot to exactly one of many concurrent requests", async () => {
-    await service.create(parse(tournamentBody(), "a@example.test")); // 1 of 2 used
+  /** What a transfer-proof upload does to the slot count (OWN-1209-1); the upload itself is tested with storage elsewhere. */
+  const hold = (publicRef: string) => db.paymentAttempt.updateMany({ where: { registration: { publicRef } }, data: { status: "PENDING_VERIFICATION" } });
+
+  it("unpaid registrations take no slot; a category full of paid/under-review registrations refuses new ones", async () => {
+    const first = await service.create(parse(tournamentBody(), "a@example.test"));
+    await hold(first.view.publicRef); // 1 of 2 used
+    // Filling in the form alone never takes a slot, so concurrent sign-ups all get through.
     const results = await Promise.allSettled(
       Array.from({ length: 6 }, (_, index) => service.create(parse(tournamentBody({ teamName: `Tim ${index}` }), `t${index}@example.test`)))
     );
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    const reasons = results.flatMap((result) => (result.status === "rejected" ? [(result.reason as { code: string }).code] : []));
-    expect(reasons).toEqual(Array(5).fill("CATEGORY_FULL"));
-    expect(await db.registration.count({ where: { categoryId: tournamentId } })).toBe(2);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(6);
+    expect(await db.registration.count({ where: { categoryId: tournamentId } })).toBe(7);
+    const second = results[0]?.status === "fulfilled" ? results[0].value : null;
+    await hold(second?.view.publicRef ?? "");
+    await expect(service.create(parse(tournamentBody(), "late@example.test"))).rejects.toMatchObject({ code: "CATEGORY_FULL" });
+    expect((await service.statusByToken(results[1]?.status === "fulfilled" ? results[1].value.view.accessToken : ""))?.slots).toEqual({ left: 0, full: true });
+    expect((await service.statusByToken(first.view.accessToken))?.slots).toEqual({ left: 0, full: false }); // holds its own slot
   });
 
-  it("releases expired holds and ignores cancelled registrations when counting slots", async () => {
+  it("a rejected proof or a cancelled registration gives the slot back", async () => {
     const a = await service.create(parse(tournamentBody(), "a@example.test"));
     const b = await service.create(parse(tournamentBody(), "b@example.test"));
+    await hold(a.view.publicRef);
+    await hold(b.view.publicRef);
     await expect(service.create(parse(tournamentBody(), "c@example.test"))).rejects.toMatchObject({ code: "CATEGORY_FULL" });
+    await db.paymentAttempt.updateMany({ where: { registration: { publicRef: a.view.publicRef } }, data: { status: "REJECTED" } });
     await db.registration.update({ where: { publicRef: a.view.publicRef }, data: { reservationExpiresAt: new Date(now.getTime() - 1000) } });
     await db.registration.update({ where: { publicRef: b.view.publicRef }, data: { status: "CANCELLED" } });
     await expect(service.create(parse(tournamentBody(), "c@example.test"))).resolves.toMatchObject({ created: true });

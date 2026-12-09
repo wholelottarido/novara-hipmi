@@ -200,12 +200,12 @@ export function DashboardPanel({ session }: { session: AdminSession }) {
                   </span>
                 </div>
                 <StatusPill tone={row.active ? STATE_LABEL[row.state].tone : "neutral"}>{row.active ? STATE_LABEL[row.state].label : "Kategori nonaktif"}</StatusPill>
-                <div className="people-quota-bar" role="img" aria-label={`${row.confirmed} lunas dan ${row.held} slot ditahan dari kuota ${row.quota}`}>
+                <div className="people-quota-bar" role="img" aria-label={`${row.confirmed} lunas dan ${row.held} slot menunggu verifikasi dari kuota ${row.quota}`}>
                   <span className="is-confirmed" style={{ width: percent(row.confirmed, row.quota) }} />
                   <span className="is-held" style={{ width: percent(row.held, row.quota) }} />
                 </div>
                 <p className="people-quota-legend">
-                  {row.confirmed} lunas · {row.held} ditahan · sisa {row.remaining} · {row.priceIdr > 0 ? formatRupiah(row.priceIdr) : "harga TBA"}
+                  {row.confirmed} lunas · {row.held} menunggu verifikasi · sisa {row.remaining} · {row.priceIdr > 0 ? formatRupiah(row.priceIdr) : "harga TBA"}
                 </p>
               </li>
             ))}

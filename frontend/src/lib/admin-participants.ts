@@ -20,3 +20,13 @@ export function fetchParticipant(id: string, signal?: AbortSignal): Promise<ApiR
 export function resendTicket(id: string, csrfToken: string): Promise<ApiResult<{ queued: boolean }>> {
   return apiRequest<{ queued: boolean }>(`/admin/participants/${encodeURIComponent(id)}/resend-ticket`, { method: "POST", body: {}, csrfToken });
 }
+
+/** Cancel keeps the record for reports; `refundToHandle` = it was already paid (refund is manual). */
+export function cancelParticipant(id: string, reason: string, csrfToken: string): Promise<ApiResult<{ publicRef: string; refundToHandle: boolean }>> {
+  return apiRequest<{ publicRef: string; refundToHandle: boolean }>(`/admin/participants/${encodeURIComponent(id)}/cancel`, { method: "POST", body: { reason }, csrfToken });
+}
+
+/** Permanent removal; the server refuses registrations that ever paid, got a ticket or a benefit. */
+export function deleteParticipant(id: string, reason: string, csrfToken: string): Promise<ApiResult<{ publicRef: string }>> {
+  return apiRequest<{ publicRef: string }>(`/admin/participants/${encodeURIComponent(id)}/delete`, { method: "POST", body: { reason }, csrfToken });
+}

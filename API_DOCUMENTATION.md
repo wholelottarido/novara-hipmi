@@ -189,6 +189,9 @@ ADMIN, DEVELOPER (SCANNER 403). `Cache-Control: no-store`.
 
 - `GET /admin/participants?q=&status=all|awaiting-payment|awaiting-review|confirmed|checked-in|expired|cancelled&category=all|TOURNAMENT|FUN_MATCH&offset=0&limit=25` → `200 { data: { items: ParticipantListItem[], matched, stats: { total, awaitingPayment, awaitingReview, confirmed, checkedIn, categories: [{ type, title, quota, confirmed, held }] } } }`. `stage` dihitung server (PENDING yang lewat batas = EXPIRED). Cari di nomor, nama, tim, email, instansi, nama pemain.
 - `GET /admin/participants/:id` → `ParticipantDetailView` (data + `payments[].proofs[]`, `ticket`, `checkIn`, `emails[]` dengan `previewOnly`). Tidak ditemukan → `404 PARTICIPANT_NOT_FOUND`.
+- `GET /admin/participants/:id` juga memuat `cancellation { at, by, reason } | null` (dari audit log) dan `actions { canCancel, cancelBlockedReason, canDelete, deleteBlockedReason }` (OWN-1208-1).
+- `POST /admin/participants/:id/cancel` (+CSRF) body `{ reason }` (5–300) → `200 { data: { publicRef, refundToHandle } }`. Status CANCELLED, slot kembali, tiket ISSUED → REVOKED, attempt terbuka → CANCELLED, bukti PENDING → REJECTED, email QUEUED → CANCELLED; attempt PAID tetap PAID (`refundToHandle: true`, refund manual). Audit `PARTICIPANT_CANCELLED`. Sudah dibatalkan → `409 ALREADY_CANCELLED`; sudah check-in → `409 ALREADY_CHECKED_IN`.
+- `POST /admin/participants/:id/delete` (+CSRF) body `{ reason }` → `200 { data: { publicRef } }`. Hanya untuk pendaftaran yang tidak pernah PAID/REFUNDED, tanpa bukti APPROVED, tiket, atau benefit; selain itu `409 HAS_PAYMENT_RECORDS`. Menghapus bukti, attempt, outbox, anggota tim, screenshot follow dan file privatnya. Audit `PARTICIPANT_DELETED` tanpa nama/email/WA.
 - `POST /admin/participants/:id/resend-ticket` (+CSRF) → `202 { data: { queued: true } }` (antre TICKET_RESEND, audit `TICKET_RESEND_QUEUED`) atau `200 { queued: false }` bila email tiket masih antre; tiket belum terbit/dibatalkan → `409 TICKET_NOT_ISSUED`.
 
 ### Ringkasan (F08-T01) — `GET /admin/dashboard`
@@ -225,3 +228,18 @@ Endpoints move from planned to implemented only when routes, authorization, vali
 ## Venue: alamat & Google Maps (2026-12-08)
 
 `PUT /admin/event/schedule` menerima `venueAddress` (string ≤300, opsional) dan `venueMapsUrl` (kosong atau link https Google Maps: `maps.app.goo.gl/...`, `google.com/maps/...`; selain itu 422). `EventScheduleView` (publik, status, tiket, admin) memuat `venueAddress` dan `venueMapsUrl` (null bila kosong).
+
+### Kuota berbasis bukti bayar + notifikasi panitia (OWN-1209, 2026-12-09)
+
+- Slot terpakai = CONFIRMED, NEEDS_REVIEW, atau PENDING dengan attempt `PENDING_VERIFICATION`. Mengisi formulir saja tidak memakan slot; `stats.categories[].held` dan dashboard `held` kini berarti "menunggu verifikasi bukti".
+- `POST /registrations/me/proof`: bila slot kategori penuh (tidak termasuk pendaftar itu sendiri) → `409 CATEGORY_FULL` (dicek di bawah lock baris Category).
+- `RegistrationStatusView.slots`: `{ left, full } | null` selama pembayaran manual diharapkan; `canUploadProof` false saat `full`.
+- Setiap bukti tersimpan (bila `ADMIN_NOTIFY_EMAILS` terisi) membuat outbox `ADMIN_PAYMENT_NOTIFICATION` (`admin-proof:<proofId>`) dalam transaksi yang sama; worker mengirim satu email ke semua alamat panitia (tanpa file bukti, link `/admin/payments`). Dilewati bila bukti sudah ditinjau. Migration `20261209020000_admin_payment_notification`.
+
+### Laporan (OWN-1208-2, 2026-12-09) — `/admin/reports`
+
+ADMIN/DEVELOPER (SCANNER 403, tanpa sesi 401), `Cache-Control: no-store`, hanya acara terbaru.
+
+- `GET /admin/reports` → `AdminReportView` (contracts): `event`, `generatedAt`, `categories[]` (kuota, pendaftar, menunggu bayar, menunggu verifikasi, lunas, hadir, dibatalkan), `participants[]` (tahap, nominal tiket/biaya admin, referensi bank, check-in, `refundToHandle`), `finance` (terverifikasi, tiket, biaya admin, per kategori, per delegasi, menunggu verifikasi, refund, `netIdr`), `benefits`, `guests`.
+- `GET /admin/reports/:kind.csv`, `kind` = `participants` | `finance` | `benefits` | `guests` (lainnya 422). `text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="laporan-<kind>-YYYY-MM-DD.csv"`. Format: BOM UTF-8, pemisah `;`, baris CRLF, header berbahasa Indonesia, waktu WIB; sel teks yang diawali `= + - @` tab/CR diberi awalan `'` (anti formula injection). Setiap unduhan dicatat audit `REPORT_EXPORTED` (entityType `Report`, entityId = kind).
+

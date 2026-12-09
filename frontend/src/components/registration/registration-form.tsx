@@ -380,9 +380,9 @@ export function RegistrationForm({ category }: { category: RegistrationCategory 
             <Check />
           </span>
           <h2 id="reg-pay-title" ref={headingRef} tabIndex={-1} className="reg-heading">
-            Slot kamu sudah diamankan.
+            Pendaftaran kamu diterima.
           </h2>
-          <p>Selesaikan pembayaran sebelum batas waktu agar slot tidak dilepas.</p>
+          <p>Slot baru menjadi milikmu setelah bukti transfer diunggah, jadi selesaikan pembayaran secepatnya sebelum batas waktu.</p>
           <dl className="reg-summary">
             <div>
               <dt>Nomor registrasi</dt>
@@ -490,6 +490,10 @@ function SaveReferenceBox({ publicRef }: { publicRef: string }) {
       </div>
       <p className="field-hint">
         Untuk membuka lagi status, pembayaran, dan tiket QR: buka menu <strong>Tiket Saya</strong>, lalu masukkan nomor ini dan email pendaftar.
+      </p>
+      <p className="field-hint">
+        Email konfirmasi berisi nomor ini sudah dikirim. Tidak ada di Kotak Masuk? Cek folder <strong>Spam</strong> atau <strong>Promosi</strong>, lalu
+        tandai &ldquo;Bukan spam&rdquo; agar email tiket nanti masuk ke Kotak Masuk.
       </p>
     </div>
   );

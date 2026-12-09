@@ -5,6 +5,13 @@
  * agrees on what "waiting for payment" or "expired" means. Paid registration data is not edited here.
  * Resending a ticket only queues a TICKET_RESEND email for a valid (ISSUED) ticket of a confirmed
  * registration; a resend still waiting in the outbox is not queued twice.
+ *
+ * Cancel and delete (OWN-1208-1, owner decision 2026-12-08):
+ * - Cancel works for any registration that has not checked in: status CANCELLED (slot freed), ticket revoked,
+ *   open payment attempts/proofs closed, queued emails cancelled. Data stays for reports and audit; a paid
+ *   registration stays PAID on its attempt so the finance report shows it as "refund to be handled".
+ * - Delete is permanent and only for registrations that never paid, never got a ticket and never took a benefit.
+ *   Proof/follow files are removed after the commit. The audit row keeps no personal data.
  */
 import type {
   ParticipantDetailView,
@@ -14,10 +21,66 @@ import type {
   ParticipantStage
 } from "@hipmi/contracts";
 import type { Database } from "../../infrastructure/prisma.js";
+import type { PrivateStorage } from "../../infrastructure/private-storage.js";
 import { slotHoldingWhere } from "../event-settings/event-settings.js";
 import { queueTicketResend, type ResendTicketResult } from "../tickets/ticket-admin.js";
 
 export type { ResendTicketResult };
+
+type Tx = Parameters<Parameters<Database["$transaction"]>[0]>[0];
+
+export type CancelRegistrationResult =
+  | { kind: "cancelled"; publicRef: string; wasPaid: boolean }
+  | { kind: "blocked"; code: "ALREADY_CANCELLED" | "ALREADY_CHECKED_IN"; message: string }
+  | { kind: "not-found" };
+
+export type DeleteRegistrationResult =
+  | { kind: "deleted"; publicRef: string }
+  | { kind: "blocked"; code: "HAS_PAYMENT_RECORDS"; message: string }
+  | { kind: "not-found" };
+
+const OPEN_ATTEMPT_STATUSES = ["PENDING_PAYMENT", "PENDING_VERIFICATION", "NEEDS_REVIEW"] as const;
+
+type ActionFacts = {
+  status: ListRow["status"];
+  paymentAttempts: Array<{ status: string; proofs?: Array<{ status: string }> }>;
+  ticket: { attendance: { id: string } | null } | null;
+  benefitCount: number;
+};
+
+/** One rule for the panel buttons and the API guards. */
+export function adminActionsOf(row: ActionFacts): ParticipantDetailView["actions"] {
+  let cancelBlockedReason: string | null = null;
+  if (row.status === "CANCELLED") cancelBlockedReason = "Pendaftaran ini sudah dibatalkan.";
+  else if (row.ticket?.attendance) cancelBlockedReason = "Peserta sudah check-in di lokasi; pembatalan ditangani panitia secara langsung.";
+
+  let deleteBlockedReason: string | null = null;
+  const paid = row.paymentAttempts.some(
+    (attempt) => attempt.status === "PAID" || attempt.status === "REFUNDED" || (attempt.proofs ?? []).some((proof) => proof.status === "APPROVED")
+  );
+  if (row.status === "CONFIRMED" || paid || row.ticket || row.benefitCount > 0) {
+    deleteBlockedReason = "Pendaftaran ini sudah pernah dibayar, punya tiket atau benefit. Data harus tetap tersimpan untuk laporan; gunakan Batalkan.";
+  }
+  return { canCancel: cancelBlockedReason === null, cancelBlockedReason, canDelete: deleteBlockedReason === null, deleteBlockedReason };
+}
+
+async function lockedFacts(tx: Tx, id: string, eventId: string) {
+  await tx.$queryRaw`SELECT id FROM "Registration" WHERE id = ${id}::uuid FOR UPDATE`;
+  return tx.registration.findFirst({
+    where: { id, eventId },
+    select: {
+      id: true,
+      publicRef: true,
+      status: true,
+      category: { select: { type: true } },
+      delegationType: true,
+      paymentAttempts: { select: { id: true, status: true, amountIdr: true, proofs: { select: { id: true, status: true, privateStorageKey: true } } } },
+      ticket: { select: { id: true, status: true, attendance: { select: { id: true } } } },
+      followProofs: { select: { privateStorageKey: true } },
+      _count: { select: { benefitRedemptions: true } }
+    }
+  });
+}
 
 
 const listSelect = {
@@ -129,11 +192,14 @@ const isPreview = (status: string, lastError: string | null) => status === "SENT
 export class ParticipantService {
   private readonly now: () => Date;
 
+  private readonly storage: PrivateStorage | undefined;
+
   constructor(
     private readonly db: Database,
-    options: { now?: () => Date } = {}
+    options: { now?: () => Date; storage?: PrivateStorage } = {}
   ) {
     this.now = options.now ?? (() => new Date());
+    this.storage = options.storage;
   }
 
   private async latestEventId(): Promise<string | null> {
@@ -171,7 +237,7 @@ export class ParticipantService {
       this.db.registration.count({ where: { AND: [scoped, stageWhere("confirmed", now)] } }),
       this.db.registration.count({ where: { AND: [scoped, stageWhere("checked-in", now)] } }),
       this.db.category.findMany({ where: { eventId }, orderBy: { type: "asc" }, select: { id: true, type: true, title: true, quota: true } }),
-      this.db.registration.groupBy({ by: ["categoryId", "status"], where: { eventId, ...slotHoldingWhere(now) }, _count: { _all: true } })
+      this.db.registration.groupBy({ by: ["categoryId", "status"], where: { eventId, ...slotHoldingWhere() }, _count: { _all: true } })
     ]);
 
     return {
@@ -224,12 +290,21 @@ export class ParticipantService {
           }
         },
         followProofs: { orderBy: { account: "asc" }, select: { id: true, account: true, uploadedAt: true } },
+        _count: { select: { benefitRedemptions: true } },
         emailOutbox: { orderBy: { createdAt: "desc" }, take: 20, select: { kind: true, status: true, createdAt: true, sentAt: true, lastError: true } }
       }
     });
     if (!row) return null;
     const now = this.now();
     const item = toItem(row, now);
+    const cancelled =
+      row.status === "CANCELLED"
+        ? await this.db.auditLog.findFirst({
+            where: { entityType: "Registration", entityId: id, eventType: "PARTICIPANT_CANCELLED" },
+            orderBy: { createdAt: "desc" },
+            select: { createdAt: true, reason: true, actor: { select: { email: true } } }
+          })
+        : null;
     return {
       ...item,
       followProofs: row.followProofs.map((proof) => ({ id: proof.id, account: proof.account, uploadedAt: proof.uploadedAt.toISOString() })),
@@ -261,11 +336,120 @@ export class ParticipantService {
         at: (email.sentAt ?? email.createdAt).toISOString(),
         previewOnly: isPreview(email.status, email.lastError),
         lastError: isPreview(email.status, email.lastError) ? null : email.lastError
-      }))
+      })),
+      cancellation:
+        row.status === "CANCELLED"
+          ? { at: cancelled?.createdAt.toISOString() ?? null, by: cancelled?.actor?.email ?? null, reason: cancelled?.reason ?? null }
+          : null,
+      actions: adminActionsOf({
+        status: row.status,
+        paymentAttempts: row.paymentAttempts,
+        ticket: row.ticket,
+        benefitCount: row._count.benefitRedemptions
+      })
     };
   }
 
   resendTicket(id: string): Promise<ResendTicketResult> {
     return queueTicketResend(this.db, id, this.now());
+  }
+
+  async cancel(input: { id: string; reason: string; adminId: string; ipHash?: string; requestId?: string }): Promise<CancelRegistrationResult> {
+    const eventId = await this.latestEventId();
+    if (!eventId) return { kind: "not-found" };
+    const now = this.now();
+    return this.db.$transaction(async (tx) => {
+      const row = await lockedFacts(tx, input.id, eventId);
+      if (!row) return { kind: "not-found" as const };
+      const actions = adminActionsOf({ status: row.status, paymentAttempts: row.paymentAttempts, ticket: row.ticket, benefitCount: row._count.benefitRedemptions });
+      if (!actions.canCancel) {
+        return { kind: "blocked" as const, code: row.status === "CANCELLED" ? ("ALREADY_CANCELLED" as const) : ("ALREADY_CHECKED_IN" as const), message: actions.cancelBlockedReason ?? "" };
+      }
+      const note = `Pendaftaran dibatalkan panitia: ${input.reason}`;
+      const openAttempts = row.paymentAttempts.filter((attempt) => (OPEN_ATTEMPT_STATUSES as readonly string[]).includes(attempt.status));
+      const wasPaid = row.paymentAttempts.some((attempt) => attempt.status === "PAID");
+      await tx.registration.update({ where: { id: row.id }, data: { status: "CANCELLED" } });
+      if (openAttempts.length > 0) {
+        await tx.paymentProof.updateMany({
+          where: { paymentAttemptId: { in: openAttempts.map((attempt) => attempt.id) }, status: "PENDING" },
+          data: { status: "REJECTED", rejectionReason: note, reviewedById: input.adminId, reviewedAt: now }
+        });
+        await tx.paymentAttempt.updateMany({
+          where: { id: { in: openAttempts.map((attempt) => attempt.id) } },
+          data: { status: "CANCELLED", reviewReason: note, reviewedById: input.adminId, version: { increment: 1 } }
+        });
+      }
+      const revokeTicket = row.ticket?.status === "ISSUED";
+      if (revokeTicket && row.ticket) {
+        await tx.ticket.update({ where: { id: row.ticket.id }, data: { status: "REVOKED", revokedAt: now, revokedById: input.adminId, revokeReason: note } });
+      }
+      const emails = await tx.emailOutbox.updateMany({
+        where: { registrationId: row.id, status: "QUEUED" },
+        data: { status: "CANCELLED", lastError: "Dibatalkan: pendaftaran dibatalkan panitia." }
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: input.adminId,
+          eventType: "PARTICIPANT_CANCELLED",
+          entityType: "Registration",
+          entityId: row.id,
+          reason: input.reason,
+          ...(input.ipHash ? { ipHash: input.ipHash } : {}),
+          ...(input.requestId ? { requestId: input.requestId } : {}),
+          oldValues: { status: row.status, publicRef: row.publicRef, paid: wasPaid, ticketStatus: row.ticket?.status ?? null },
+          newValues: { status: "CANCELLED", ticketRevoked: revokeTicket, attemptsCancelled: openAttempts.length, emailsCancelled: emails.count, refundToHandle: wasPaid }
+        }
+      });
+      return { kind: "cancelled" as const, publicRef: row.publicRef, wasPaid };
+    });
+  }
+
+  async remove(input: { id: string; reason: string; adminId: string; ipHash?: string; requestId?: string }): Promise<DeleteRegistrationResult> {
+    const eventId = await this.latestEventId();
+    if (!eventId) return { kind: "not-found" };
+    const result = await this.db.$transaction(async (tx) => {
+      const row = await lockedFacts(tx, input.id, eventId);
+      if (!row) return { kind: "not-found" as const };
+      const actions = adminActionsOf({ status: row.status, paymentAttempts: row.paymentAttempts, ticket: row.ticket, benefitCount: row._count.benefitRedemptions });
+      if (!actions.canDelete) return { kind: "blocked" as const, code: "HAS_PAYMENT_RECORDS" as const, message: actions.deleteBlockedReason ?? "" };
+      const files = [
+        ...row.paymentAttempts.flatMap((attempt) => attempt.proofs.map((proof) => proof.privateStorageKey)),
+        ...row.followProofs.map((proof) => proof.privateStorageKey)
+      ];
+      const attemptIds = row.paymentAttempts.map((attempt) => attempt.id);
+      await tx.paymentProof.deleteMany({ where: { paymentAttemptId: { in: attemptIds } } });
+      await tx.paymentAttempt.deleteMany({ where: { registrationId: row.id } });
+      await tx.emailOutbox.deleteMany({ where: { registrationId: row.id } });
+      // Team members and follow proofs cascade with the registration.
+      await tx.registration.delete({ where: { id: row.id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: input.adminId,
+          eventType: "PARTICIPANT_DELETED",
+          entityType: "Registration",
+          entityId: row.id,
+          reason: input.reason,
+          ...(input.ipHash ? { ipHash: input.ipHash } : {}),
+          ...(input.requestId ? { requestId: input.requestId } : {}),
+          // No names, emails or phone numbers: only what is needed to explain a gap in the numbers.
+          oldValues: {
+            publicRef: row.publicRef,
+            status: row.status,
+            category: row.category.type,
+            delegationType: row.delegationType,
+            paymentAttempts: row.paymentAttempts.map((attempt) => ({ status: attempt.status, amountIdr: attempt.amountIdr })),
+            files: files.length
+          }
+        }
+      });
+      return { kind: "deleted" as const, publicRef: row.publicRef, files };
+    });
+    if (result.kind !== "deleted") return result;
+    // Files go after the commit: a failed transaction never leaves a record pointing at a missing file.
+    if (this.storage) {
+      const storage = this.storage;
+      await Promise.all(result.files.map((key) => storage.remove(key).catch(() => undefined)));
+    }
+    return { kind: "deleted", publicRef: result.publicRef };
   }
 }

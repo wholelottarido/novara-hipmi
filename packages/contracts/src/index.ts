@@ -445,8 +445,13 @@ export interface RegistrationStatusView {
   qris: { merchantName: string; version: string } | null;
   /** Latest uploaded proof, if any. */
   latestProof: { version: number; status: ProofStatusName; uploadedAt: string; originalName: string; rejectionReason: string | null } | null;
-  /** True when the participant may upload (another) transfer proof now (requires both follow screenshots). */
+  /** True when the participant may upload (another) transfer proof now (requires both follow screenshots and a free slot). */
   canUploadProof: boolean;
+  /**
+   * Slots of this category while a payment is still expected (null otherwise). A slot is only taken once a transfer
+   * proof is uploaded, so `full` warns the participant not to transfer.
+   */
+  slots: { left: number; full: boolean } | null;
   /** Normalized 628… number; null for registrations created before it was required. */
   whatsapp: string | null;
   /** Upload time of each required Instagram follow screenshot (null = missing). */
@@ -559,6 +564,18 @@ export const paymentRevokeRequestSchema = z.object({
   reason: z.string().trim().min(5, "Tulis alasan pembatalan (minimal 5 karakter).").max(300, "Maksimal 300 karakter.")
 });
 export type PaymentRevokeRequest = z.infer<typeof paymentRevokeRequestSchema>;
+
+/** Admin cancels a registration (slot freed, ticket revoked, data kept for reports). */
+export const participantCancelRequestSchema = z.object({
+  reason: z.string().trim().min(5, "Tulis alasan pembatalan (minimal 5 karakter).").max(300, "Maksimal 300 karakter.")
+});
+export type ParticipantCancelRequest = z.infer<typeof participantCancelRequestSchema>;
+
+/** Permanent removal, only for registrations that never paid, got a ticket, checked in or took a benefit. */
+export const participantDeleteRequestSchema = z.object({
+  reason: z.string().trim().min(5, "Tulis alasan penghapusan (minimal 5 karakter).").max(300, "Maksimal 300 karakter.")
+});
+export type ParticipantDeleteRequest = z.infer<typeof participantDeleteRequestSchema>;
 
 /** Organizer's static QRIS (manual payment channel next to bank transfer). */
 export interface ManualQrisView {
@@ -716,6 +733,15 @@ export interface ParticipantDetailView extends ParticipantListItem {
   checkIn: { at: string; by: string } | null;
   /** Participant emails, newest first (status of the durable outbox). */
   emails: Array<{ kind: string; status: "QUEUED" | "PROCESSING" | "SENT" | "FAILED" | "CANCELLED"; at: string; previewOnly: boolean; lastError: string | null }>;
+  /** Who cancelled the registration and why (from the audit log); null when not cancelled. */
+  cancellation: { at: string | null; by: string | null; reason: string | null } | null;
+  /** Server-decided admin actions, so the panel never offers what the API would refuse. */
+  actions: {
+    canCancel: boolean;
+    cancelBlockedReason: string | null;
+    canDelete: boolean;
+    deleteBlockedReason: string | null;
+  };
 }
 
 /* ------------------------------- Admin tickets (F08-T02 tickets) ------------------------------- */
@@ -798,4 +824,96 @@ export interface AdminDashboardView {
     failedEmails: number;
     recent: ParticipantListItem[];
   } | null;
+}
+
+/* ------------------------------- Laporan (OWN-1208-2) ------------------------------- */
+
+/** CSV exports; the printable pages use AdminReportView. */
+export const REPORT_CSV_KINDS = ["participants", "finance", "benefits", "guests"] as const;
+export type ReportCsvKind = (typeof REPORT_CSV_KINDS)[number];
+
+export interface ReportParticipantRow {
+  publicRef: string;
+  category: { type: "TOURNAMENT" | "FUN_MATCH"; title: string };
+  /** Team name (tournament) or participant name. */
+  name: string;
+  contactName: string;
+  members: string[];
+  email: string;
+  whatsapp: string | null;
+  delegationType: DelegationType;
+  institution: string | null;
+  stage: ParticipantStage;
+  registeredAt: string;
+  paymentMode: "MANUAL" | "MIDTRANS";
+  /** Latest payment attempt status (null = none). */
+  paymentStatus: string | null;
+  amountIdr: number;
+  ticketPriceIdr: number;
+  adminFeeIdr: number;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  bankReference: string | null;
+  checkInAt: string | null;
+  checkInBy: string | null;
+  /** Paid, then cancelled by the organizer: the refund is handled manually. */
+  refundToHandle: boolean;
+}
+
+export interface ReportCategorySummary {
+  type: "TOURNAMENT" | "FUN_MATCH";
+  title: string;
+  quota: number;
+  priceIdr: number;
+  registered: number;
+  awaitingPayment: number;
+  awaitingReview: number;
+  confirmed: number;
+  checkedIn: number;
+  expired: number;
+  cancelled: number;
+}
+
+export interface ReportFinance {
+  /** Every verified (PAID) payment, including ones cancelled later (money was received). */
+  verifiedIdr: number;
+  verifiedCount: number;
+  ticketIdr: number;
+  adminFeeIdr: number;
+  byCategory: Array<{ type: "TOURNAMENT" | "FUN_MATCH"; title: string; count: number; amountIdr: number }>;
+  byDelegation: Array<{ delegationType: DelegationType; count: number; amountIdr: number }>;
+  pendingIdr: number;
+  pendingCount: number;
+  refundIdr: number;
+  refundCount: number;
+  /** Verified minus refunds still to be handled. */
+  netIdr: number;
+}
+
+export interface ReportBenefitRow {
+  subject: "PARTICIPANT" | "GUEST";
+  ref: string;
+  name: string;
+  benefit: string;
+  quantity: number;
+  redeemedAt: string;
+  redeemedBy: string;
+}
+
+export interface ReportGuestRow {
+  invitationRef: string;
+  name: string;
+  delegationInfo: string | null;
+  checkedInAt: string | null;
+  checkedInBy: string | null;
+}
+
+export interface AdminReportView {
+  generatedAt: string;
+  event: { title: string; status: string; schedule: EventScheduleView };
+  categories: ReportCategorySummary[];
+  finance: ReportFinance;
+  participants: ReportParticipantRow[];
+  benefits: { rows: ReportBenefitRow[]; summary: Array<{ benefit: string; participants: number; guests: number; quantity: number }> };
+  guests: { rows: ReportGuestRow[]; total: number; checkedIn: number };
 }

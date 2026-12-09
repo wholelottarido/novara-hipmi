@@ -129,11 +129,16 @@ export const scheduleSelect = { eventDate: true, venue: true, technicalMeetingAt
  * Registrations that hold a slot: CONFIRMED, NEEDS_REVIEW and PENDING with an unexpired reservation.
  * Shared by the availability view and the atomic reservation so both count exactly the same way.
  */
-export function slotHoldingWhere(now: Date) {
+/**
+ * Registrations that use a slot (OWN-1209-1, owner decision 2026-12-09): paid, under review, or waiting with an
+ * uploaded transfer proof. Filling in the form alone does not take a slot; the quota check at proof upload
+ * (RegistrationService.uploadProof) keeps the number of transfers under review within the quota.
+ */
+export function slotHoldingWhere() {
   return {
     OR: [
       { status: { in: ["CONFIRMED" as const, "NEEDS_REVIEW" as const] } },
-      { status: "PENDING" as const, OR: [{ reservationExpiresAt: null }, { reservationExpiresAt: { gt: now } }] }
+      { status: "PENDING" as const, paymentAttempts: { some: { status: "PENDING_VERIFICATION" as const } } }
     ]
   };
 }
@@ -244,10 +249,10 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
     });
   }
 
-  private async usedSlots(client: Pick<Database, "registration">, categoryIds: string[], now: Date): Promise<Map<string, number>> {
+  private async usedSlots(client: Pick<Database, "registration">, categoryIds: string[]): Promise<Map<string, number>> {
     const rows = await client.registration.groupBy({
       by: ["categoryId"],
-      where: { categoryId: { in: categoryIds }, ...slotHoldingWhere(now) },
+      where: { categoryId: { in: categoryIds }, ...slotHoldingWhere() },
       _count: { _all: true }
     });
     return new Map(rows.map((row) => [row.categoryId, row._count._all]));
@@ -289,7 +294,7 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
     const event = await this.latestEvent();
     if (!event) return null;
     const categories = await this.db.category.findMany({ where: { eventId: event.id }, select: categorySelect, orderBy: { type: "asc" } });
-    const used = await this.usedSlots(this.db, categories.map((category) => category.id), now);
+    const used = await this.usedSlots(this.db, categories.map((category) => category.id));
     const extras = readEventExtras(event.publishedContent, categories);
     return {
       event: {
@@ -315,7 +320,7 @@ export class PrismaEventSettingsRepository implements EventSettingsRepository {
       if (!event || !current) throw new AppError({ status: 404, code: "CATEGORY_NOT_FOUND", message: "Kategori tidak ditemukan." });
       if (current.updatedAt.toISOString() !== input.expectedUpdatedAt) throw conflict();
 
-      const used = (await this.usedSlots(tx, [current.id], input.now)).get(current.id) ?? 0;
+      const used = (await this.usedSlots(tx, [current.id])).get(current.id) ?? 0;
       if (input.quota < used) {
         throw new AppError({
           status: 409,

@@ -1,14 +1,14 @@
 "use client";
 
 import { FOLLOW_ACCOUNTS, formatWhatsapp, type ParticipantDetailView, type ParticipantListItem, type ParticipantListView, type ParticipantStage, type ParticipantStatusFilter } from "@hipmi/contracts";
-import { ChevronRight, Mail, Search, Users } from "lucide-react";
+import { Ban, ChevronRight, Mail, Search, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Skeleton, StatusPill, type Tone } from "@/components/ui/feedback";
-import { TextField } from "@/components/ui/field";
-import { fetchParticipant, fetchParticipants, resendTicket, type ParticipantCategoryFilter } from "@/lib/admin-participants";
+import { TextAreaField, TextField } from "@/components/ui/field";
+import { cancelParticipant, deleteParticipant, fetchParticipant, fetchParticipants, resendTicket, type ParticipantCategoryFilter } from "@/lib/admin-participants";
 import { followProofUrl } from "@/lib/admin-payments";
 import { formatRupiah } from "@/lib/format";
 
@@ -54,7 +54,8 @@ const EMAIL_LABEL: Record<string, string> = {
   PAYMENT_REJECTED: "Bukti ditolak",
   TICKET_DELIVERY: "Tiket QR",
   TICKET_RESEND: "Tiket QR (kirim ulang)",
-  PAYMENT_APPROVED: "Pembayaran diterima"
+  PAYMENT_APPROVED: "Pembayaran diterima",
+  ADMIN_PAYMENT_NOTIFICATION: "Notifikasi panitia (bukti masuk)"
 };
 const OUTBOX_LABEL: Record<string, string> = { QUEUED: "antre", PROCESSING: "dikirim", SENT: "terkirim", FAILED: "gagal", CANCELLED: "dibatalkan" };
 
@@ -143,12 +144,12 @@ export function ParticipantsPanel({ csrfToken }: { csrfToken: string }) {
                     {used}/{row.quota}
                   </span>
                 </div>
-                <div className="people-quota-bar" role="img" aria-label={`${row.confirmed} lunas dan ${row.held} slot ditahan dari kuota ${row.quota}`}>
+                <div className="people-quota-bar" role="img" aria-label={`${row.confirmed} lunas dan ${row.held} slot menunggu verifikasi dari kuota ${row.quota}`}>
                   <span className="is-confirmed" style={{ width: `${Math.min(100, (row.confirmed / Math.max(1, row.quota)) * 100)}%` }} />
                   <span className="is-held" style={{ width: `${Math.min(100, (row.held / Math.max(1, row.quota)) * 100)}%` }} />
                 </div>
                 <p className="people-quota-legend">
-                  {row.confirmed} lunas · {row.held} ditahan (belum bayar/verifikasi)
+                  {row.confirmed} lunas · {row.held} menunggu verifikasi bukti
                 </p>
               </li>
             );
@@ -263,24 +264,102 @@ export function ParticipantsPanel({ csrfToken }: { csrfToken: string }) {
         ) : null}
       </section>
 
-      <ParticipantDialog id={openId} csrfToken={csrfToken} onClose={() => setOpenId(null)} />
+      <ParticipantDialog
+        id={openId}
+        csrfToken={csrfToken}
+        onClose={() => setOpenId(null)}
+        onChanged={(removed) => {
+          if (removed) setOpenId(null);
+          setReloadKey((value) => value + 1);
+        }}
+      />
     </div>
   );
 }
 
 type DetailState = { kind: "loading" } | { kind: "ready"; view: ParticipantDetailView } | { kind: "error"; message: string };
 
-function ParticipantDialog({ id, csrfToken, onClose }: { id: string | null; csrfToken: string; onClose: () => void }) {
+function ParticipantDialog({
+  id,
+  csrfToken,
+  onClose,
+  onChanged
+}: {
+  id: string | null;
+  csrfToken: string;
+  onClose: () => void;
+  /** `removed` = the record no longer exists (deleted). */
+  onChanged: (removed: boolean) => void;
+}) {
   const [state, setState] = useState<DetailState>({ kind: "loading" });
   const [reload, setReload] = useState(0);
   const [resending, setResending] = useState(false);
   const [resendNote, setResendNote] = useState<{ tone: Tone; text: string } | null>(null);
   const [lastId, setLastId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"view" | "cancel" | "delete">("view");
+  const [reason, setReason] = useState("");
+  const [confirmRef, setConfirmRef] = useState("");
+  const [actionError, setActionError] = useState<{ reason?: string; confirm?: string; form?: string }>({});
+  const [busy, setBusy] = useState(false);
 
   if (id !== lastId) {
     setLastId(id);
     setState({ kind: "loading" });
     setResendNote(null);
+    setMode("view");
+    setReason("");
+    setConfirmRef("");
+    setActionError({});
+  }
+
+  function openAction(next: "view" | "cancel" | "delete") {
+    setMode(next);
+    setReason("");
+    setConfirmRef("");
+    setActionError({});
+  }
+
+  async function onCancelRegistration() {
+    if (!id) return;
+    if (reason.trim().length < 5) {
+      setActionError({ reason: "Tulis alasan pembatalan (minimal 5 karakter)." });
+      return;
+    }
+    setBusy(true);
+    const result = await cancelParticipant(id, reason, csrfToken);
+    setBusy(false);
+    if (!result.ok) {
+      setActionError({ reason: result.fieldErrors?.reason?.[0], form: result.fieldErrors ? undefined : result.message });
+      return;
+    }
+    openAction("view");
+    setResendNote({
+      tone: result.data.refundToHandle ? "warning" : "success",
+      text: result.data.refundToHandle
+        ? `${result.data.publicRef} dibatalkan. Peserta ini sudah membayar: refund ditangani panitia secara manual dan tercatat di laporan keuangan.`
+        : `${result.data.publicRef} dibatalkan. Slot kembali tersedia.`
+    });
+    setReload((value) => value + 1);
+    onChanged(false);
+  }
+
+  async function onDeleteRegistration(publicRef: string) {
+    if (!id) return;
+    const next: typeof actionError = {};
+    if (reason.trim().length < 5) next.reason = "Tulis alasan penghapusan (minimal 5 karakter).";
+    if (confirmRef.trim().toUpperCase() !== publicRef) next.confirm = `Ketik ${publicRef} untuk mengonfirmasi.`;
+    if (next.reason || next.confirm) {
+      setActionError(next);
+      return;
+    }
+    setBusy(true);
+    const result = await deleteParticipant(id, reason, csrfToken);
+    setBusy(false);
+    if (!result.ok) {
+      setActionError({ reason: result.fieldErrors?.reason?.[0], form: result.fieldErrors ? undefined : result.message });
+      return;
+    }
+    onChanged(true);
   }
 
   useEffect(() => {
@@ -468,6 +547,86 @@ function ParticipantDialog({ id, csrfToken, onClose }: { id: string | null; csrf
                   </li>
                 ))}
               </ul>
+            </section>
+
+            <section className="people-block" aria-label="Tindakan admin">
+              <h3 className="people-block-title">Tindakan admin</h3>
+              {view.cancellation ? (
+                <p className="people-line">
+                  Dibatalkan{view.cancellation.at ? ` ${formatDate(view.cancellation.at)} WIB` : ""}
+                  {view.cancellation.by ? ` oleh ${view.cancellation.by}` : ""}
+                  {view.cancellation.reason ? ` · ${view.cancellation.reason}` : ""}
+                </p>
+              ) : null}
+              {mode === "view" ? (
+                <>
+                  {view.actions.canCancel || view.actions.canDelete ? (
+                    <div className="people-actions">
+                      {view.actions.canCancel ? (
+                        <Button variant="outline" size="sm" icon={<Ban aria-hidden="true" />} onClick={() => openAction("cancel")}>
+                          Batalkan pendaftaran
+                        </Button>
+                      ) : null}
+                      {view.actions.canDelete ? (
+                        <Button variant="danger" size="sm" icon={<Trash2 aria-hidden="true" />} onClick={() => openAction("delete")}>
+                          Hapus permanen
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {!view.actions.canCancel && view.actions.cancelBlockedReason && !view.cancellation ? <p className="people-muted">{view.actions.cancelBlockedReason}</p> : null}
+                  {!view.actions.canDelete && view.actions.deleteBlockedReason && view.actions.canCancel ? <p className="people-muted">Hapus permanen tidak tersedia: {view.actions.deleteBlockedReason}</p> : null}
+                </>
+              ) : (
+                <div className="people-action-form">
+                  <Alert tone={mode === "delete" ? "danger" : "warning"} title={mode === "delete" ? "Hapus permanen?" : "Batalkan pendaftaran?"}>
+                    {mode === "delete"
+                      ? "Data peserta, bukti transfer, dan screenshot follow dihapus selamanya dan tidak bisa dikembalikan. Hanya nomor pendaftaran dan alasan yang tercatat di log audit."
+                      : `Status menjadi Dibatalkan, slot kembali tersedia${view.ticket?.status === "ISSUED" ? ", QR tiket tidak berlaku lagi" : ""}, dan email yang masih antre tidak dikirim. Data tetap tersimpan untuk laporan.${view.stage === "CONFIRMED" ? " Peserta ini sudah membayar: refund ditangani panitia secara manual." : ""}`}
+                  </Alert>
+                  <TextAreaField
+                    label={mode === "delete" ? "Alasan penghapusan" : "Alasan pembatalan"}
+                    required
+                    maxLength={300}
+                    rows={3}
+                    value={reason}
+                    onChange={(event) => {
+                      setReason(event.target.value);
+                      setActionError({});
+                    }}
+                    hint={mode === "delete" ? "Mis. pendaftaran ganda atau data uji." : "Mis. peserta mengundurkan diri."}
+                    error={actionError.reason}
+                  />
+                  {mode === "delete" ? (
+                    <TextField
+                      label={`Ketik ${view.publicRef} untuk konfirmasi`}
+                      value={confirmRef}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) => {
+                        setConfirmRef(event.target.value);
+                        setActionError({});
+                      }}
+                      error={actionError.confirm}
+                    />
+                  ) : null}
+                  {actionError.form ? <Alert tone="danger">{actionError.form}</Alert> : null}
+                  <div className="dialog-footer">
+                    <Button variant="outline" onClick={() => openAction("view")} disabled={busy}>
+                      Kembali
+                    </Button>
+                    {mode === "delete" ? (
+                      <Button variant="danger" loading={busy} loadingText="Menghapus…" onClick={() => void onDeleteRegistration(view.publicRef)}>
+                        Hapus permanen
+                      </Button>
+                    ) : (
+                      <Button variant="danger" loading={busy} loadingText="Membatalkan…" onClick={() => void onCancelRegistration()}>
+                        Batalkan pendaftaran
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
             </section>
           </div>
         </div>

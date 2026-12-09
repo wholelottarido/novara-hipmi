@@ -3,6 +3,7 @@
 import type { AdminRole } from "@hipmi/contracts";
 import {
   ClipboardList,
+  FileText,
   CreditCard,
   LayoutDashboard,
   Lock,
@@ -35,6 +36,7 @@ const ICONS: Record<AdminNavKey, LucideIcon> = {
   tickets: Ticket,
   scanner: ScanLine,
   guests: ClipboardList,
+  reports: FileText,
   "event-settings": Settings2,
   "payment-method": CreditCard
 };

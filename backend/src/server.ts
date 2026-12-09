@@ -14,6 +14,7 @@ import { PrismaEventSettingsRepository } from "./modules/event-settings/event-se
 import { PrismaGuestRepository } from "./modules/guests/guests.js";
 import { CheckInService } from "./modules/check-in/check-in.js";
 import { ParticipantService } from "./modules/participants/participants.js";
+import { ReportService } from "./modules/reports/reports.js";
 import { TicketAdminService } from "./modules/tickets/ticket-admin.js";
 import { DashboardService } from "./modules/dashboard/dashboard.js";
 import { PaymentReviewService } from "./modules/payments/payment-review.js";
@@ -54,11 +55,19 @@ if (config.DATABASE_URL && config.SESSION_SECRET) {
   const tickets = TicketCrypto.fromConfig(config);
   deps.guests = new PrismaGuestRepository(db, tickets);
   deps.checkIn = new CheckInService(db, deps.guests);
-  deps.participants = new ParticipantService(db);
+  deps.participants = new ParticipantService(db, { storage });
+  deps.reports = new ReportService(db);
   deps.ticketAdmin = new TicketAdminService(db, tickets);
   deps.dashboard = new DashboardService(db, { eventSettings: deps.eventSettings, participants: deps.participants, tickets: deps.ticketAdmin });
   deps.paymentReview = { service: new PaymentReviewService(db, { holdHours: config.REGISTRATION_HOLD_HOURS, tickets }), storage };
-  const registrationService = new RegistrationService({ db, secret: config.SESSION_SECRET, holdHours: config.REGISTRATION_HOLD_HOURS, storage, tickets });
+  const registrationService = new RegistrationService({
+    db,
+    secret: config.SESSION_SECRET,
+    holdHours: config.REGISTRATION_HOLD_HOURS,
+    storage,
+    tickets,
+    notifyAdminsOnProof: config.ADMIN_NOTIFY_EMAILS.length > 0
+  });
   deps.registrations = {
     service: registrationService,
     storage
@@ -68,7 +77,12 @@ if (config.DATABASE_URL && config.SESSION_SECRET) {
   const worker = new OutboxWorker(
     db,
     mail.transport,
-    new EmailRenderer(db, { siteUrl: config.PUBLIC_SITE_URL ?? config.FRONTEND_ORIGIN, accessTokenFor: (key) => registrationService.accessTokenFor(key), tickets }),
+    new EmailRenderer(db, {
+      siteUrl: config.PUBLIC_SITE_URL ?? config.FRONTEND_ORIGIN,
+      accessTokenFor: (key) => registrationService.accessTokenFor(key),
+      tickets,
+      adminNotifyEmails: config.ADMIN_NOTIFY_EMAILS
+    }),
     { log: (message) => console.warn(message) }
   );
   worker.start(config.EMAIL_WORKER_INTERVAL_SECONDS * 1000);

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { registrationCreateRequestSchema } from "@hipmi/contracts";
@@ -22,7 +22,8 @@ import { RegistrationService } from "../src/modules/registrations/registrations.
 import { guestPayload, TicketCrypto } from "../src/modules/tickets/ticket-crypto.js";
 import { TicketAdminService } from "../src/modules/tickets/ticket-admin.js";
 import { DashboardService } from "../src/modules/dashboard/dashboard.js";
-import { PrismaEventSettingsRepository } from "../src/modules/event-settings/event-settings.js";
+import { PrismaEventSettingsRepository, slotHoldingWhere } from "../src/modules/event-settings/event-settings.js";
+import { ReportService } from "../src/modules/reports/reports.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "integration-test-secret-longer-than-32-characters";
@@ -106,7 +107,7 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
     review = new PaymentReviewService(db, { holdHours: 24, tickets });
     guests = new PrismaGuestRepository(db, tickets);
     checkIn = new CheckInService(db, guests);
-    participants = new ParticipantService(db);
+    participants = new ParticipantService(db, { storage: new PrivateStorage(dir) });
     ticketAdmin = new TicketAdminService(db, tickets);
     const hash = await hashPassword(password);
     ids.push((await db.adminUser.create({ data: { email: adminEmail, passwordHash: hash, role: "ADMIN" } })).id);
@@ -222,7 +223,8 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
     expect(all?.stats).toMatchObject({ total: 4, awaitingPayment: 1, awaitingReview: 1, confirmed: 1, checkedIn: 1 });
     expect(all?.stats.categories).toEqual([
       { type: "TOURNAMENT", title: "Mini Tournament", quota: 4, confirmed: 0, held: 1 },
-      { type: "FUN_MATCH", title: "Fun Match", quota: 10, confirmed: 1, held: 1 }
+      // The waiting registration has no proof yet, so it holds no slot (OWN-1209-1).
+      { type: "FUN_MATCH", title: "Fun Match", quota: 10, confirmed: 1, held: 0 }
     ]);
 
     for (const [status, ref] of [
@@ -246,6 +248,154 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
     await db.emailOutbox.updateMany({ where: { registration: { publicRef: confirmed.view.publicRef } }, data: { status: "SENT", sentAt: new Date() } });
     expect(await participants.resendTicket(await idOf(confirmed.view.publicRef))).toEqual({ kind: "queued" });
     expect(await participants.resendTicket(await idOf(waiting.view.publicRef))).toEqual({ kind: "no-ticket" });
+  });
+
+  it("participants: cancel frees the slot and revokes the ticket; delete only for never-paid registrations", async () => {
+    const held = () => db.registration.count({ where: { eventId, ...slotHoldingWhere() } });
+    const adminId = ids[0] ?? "";
+
+    // Paid participant: cancel keeps the data, revokes the QR, frees the slot and flags a refund.
+    const paidOne = await paid("cancel-paid@example.test");
+    const paidId = await idOf(paidOne.view.publicRef);
+    expect(await held()).toBe(1);
+    const paidDetail = await participants.detail(paidId);
+    expect(paidDetail?.actions).toMatchObject({ canCancel: true, canDelete: false });
+    expect((await participants.remove({ id: paidId, reason: "Coba hapus", adminId })).kind).toBe("blocked");
+    const cancelled = await participants.cancel({ id: paidId, reason: "Peserta mengundurkan diri", adminId });
+    expect(cancelled).toMatchObject({ kind: "cancelled", wasPaid: true });
+    expect(await held()).toBe(0);
+    expect((await checkIn.resolve(paidOne.payload)).view.verdict).not.toBe("READY");
+    const afterCancel = await participants.detail(paidId);
+    expect(afterCancel).toMatchObject({ stage: "CANCELLED", ticket: { status: "REVOKED" }, cancellation: { by: adminEmail, reason: "Peserta mengundurkan diri" } });
+    expect(afterCancel?.actions).toMatchObject({ canCancel: false, canDelete: false });
+    expect((await participants.cancel({ id: paidId, reason: "Lagi", adminId })).kind).toBe("blocked");
+    expect(await db.paymentAttempt.count({ where: { registrationId: paidId, status: "PAID" } })).toBe(1);
+    const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: paidId, eventType: "PARTICIPANT_CANCELLED" } });
+    expect(audit.newValues).toMatchObject({ ticketRevoked: true, refundToHandle: true });
+
+    // Checked-in participant cannot be cancelled.
+    const attended = await paid("cancel-attended@example.test");
+    expect((await checkIn.confirm({ code: attended.payload, identityNote: undefined, adminId })).kind).toBe("checked-in");
+    const attendedResult = await participants.cancel({ id: await idOf(attended.view.publicRef), reason: "Coba batal", adminId });
+    expect(attendedResult).toMatchObject({ kind: "blocked", code: "ALREADY_CHECKED_IN" });
+
+    // Unpaid participant with a pending proof: delete removes rows and private files, audit keeps no personal data.
+    const unpaid = await register("delete-unpaid@example.test");
+    await registrations.uploadProof({ token: unpaid.view.accessToken, bytes: PNG, declaredType: "image/png", fileName: "c.png" });
+    const unpaidId = await idOf(unpaid.view.publicRef);
+    const keys = [
+      ...(await db.paymentProof.findMany({ where: { paymentAttempt: { registrationId: unpaidId } }, select: { privateStorageKey: true } })),
+      ...(await db.followProof.findMany({ where: { registrationId: unpaidId }, select: { privateStorageKey: true } }))
+    ].map((row) => path.join(dir, row.privateStorageKey));
+    expect(keys).toHaveLength(3);
+    await Promise.all(keys.map((file) => access(file)));
+    expect((await participants.detail(unpaidId))?.actions).toMatchObject({ canCancel: true, canDelete: true });
+    expect(await participants.remove({ id: unpaidId, reason: "Data uji ganda", adminId })).toEqual({ kind: "deleted", publicRef: unpaid.view.publicRef });
+    expect(await db.registration.count({ where: { id: unpaidId } })).toBe(0);
+    expect(await db.emailOutbox.count({ where: { registrationId: unpaidId } })).toBe(0);
+    for (const file of keys) await expect(access(file)).rejects.toBeTruthy();
+    const deletedAudit = await db.auditLog.findFirstOrThrow({ where: { entityId: unpaidId, eventType: "PARTICIPANT_DELETED" } });
+    expect(JSON.stringify(deletedAudit.oldValues)).not.toContain("delete-unpaid");
+    expect(JSON.stringify(deletedAudit.oldValues)).not.toContain("Peserta Pintu");
+    expect(deletedAudit.oldValues).toMatchObject({ publicRef: unpaid.view.publicRef, files: 3 });
+    expect((await participants.remove({ id: unpaidId, reason: "Lagi lagi", adminId })).kind).toBe("not-found");
+  });
+
+  it("HTTP: cancel/delete need an organizer session, CSRF and a reason", async () => {
+    const audit = new PrismaAuditRecorder(db);
+    const app = createApp(readConfig({ NODE_ENV: "test", FRONTEND_ORIGIN: ORIGIN }), {
+      auth: { authService: new AuthService({ repository: new PrismaAuthRepository(db), sessionSecret: SECRET }), audit, sessionSecret: SECRET },
+      participants
+    });
+    const pending = await register("http-cancel@example.test");
+    const id = await idOf(pending.view.publicRef);
+    expect((await request(app).post(`/api/v1/admin/participants/${id}/cancel`).set("Origin", ORIGIN).send({ reason: "Tanpa sesi" })).status).toBe(401);
+
+    const scanner = request.agent(app);
+    const scannerCsrf = ((await scanner.post("/api/v1/admin/auth/login").set("Origin", ORIGIN).send({ email: scannerEmail, password })).body as { data: { csrfToken: string } }).data.csrfToken;
+    expect((await scanner.post(`/api/v1/admin/participants/${id}/delete`).set("Origin", ORIGIN).set("x-csrf-token", scannerCsrf).send({ reason: "Bukan haknya" })).status).toBe(403);
+
+    const admin = request.agent(app);
+    const csrf = ((await admin.post("/api/v1/admin/auth/login").set("Origin", ORIGIN).send({ email: adminEmail, password })).body as { data: { csrfToken: string } }).data.csrfToken;
+    expect((await admin.post(`/api/v1/admin/participants/${id}/cancel`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ reason: "" })).status).toBe(422);
+    const cancel = await admin.post(`/api/v1/admin/participants/${id}/cancel`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ reason: "Pendaftaran ganda" });
+    expect(cancel.status).toBe(200);
+    expect(cancel.headers["cache-control"]).toBe("no-store");
+    const again = await admin.post(`/api/v1/admin/participants/${id}/cancel`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ reason: "Pendaftaran ganda" });
+    expect(again.status).toBe(409);
+    expect((again.body as { error: { code: string } }).error.code).toBe("ALREADY_CANCELLED");
+    const removed = await admin.post(`/api/v1/admin/participants/${id}/delete`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ reason: "Data ganda dihapus" });
+    expect(removed.status).toBe(200);
+    expect((await admin.post(`/api/v1/admin/participants/${randomUUID()}/delete`).set("Origin", ORIGIN).set("x-csrf-token", csrf).send({ reason: "Tidak ada" })).status).toBe(404);
+  });
+
+  it("reports: stages, verified revenue, refunds, attendance, benefits and guests agree; CSV is organizer-only and audited", async () => {
+    const reports = new ReportService(db);
+    const adminId = ids[0] ?? "";
+    const attended = await paid("r-hadir@example.test");
+    await checkIn.confirm({ code: attended.payload, identityNote: undefined, adminId });
+    const refund = await paid("r-refund@example.test");
+    await participants.cancel({ id: await idOf(refund.view.publicRef), reason: "Mengundurkan diri", adminId });
+    const review1 = await register("r-review@example.test", "TOURNAMENT");
+    await registrations.uploadProof({ token: review1.view.accessToken, bytes: PNG, declaredType: "image/png", fileName: "r.png" });
+    await register("r-wait@example.test");
+    const guest = await guests.create({ name: "=Tamu Laporan" });
+    if (guest.kind !== "created") throw new Error("guest");
+    await guests.checkIn({ guestId: guest.guest.id, adminId, identityNote: "KTP" });
+    const fun = await db.category.findFirstOrThrow({ where: { eventId, type: "FUN_MATCH" } });
+    await db.categoryBenefit.create({ data: { categoryId: fun.id, benefitKey: "jersey", label: "Jersey Eksklusif", quantity: 1 } });
+    const attendedId = await idOf(attended.view.publicRef);
+    await db.benefitRedemption.create({ data: { subjectType: "REGISTRATION", registrationId: attendedId, benefitKey: "jersey", quantity: 1, redeemedById: adminId } });
+    await db.benefitRedemption.create({ data: { subjectType: "GUEST", guestId: guest.guest.id, benefitKey: "jersey", quantity: 1, redeemedById: adminId } });
+
+    try {
+      const view = await reports.read();
+      expect(view?.categories.map((row) => [row.type, row.registered, row.awaitingPayment, row.awaitingReview, row.confirmed, row.checkedIn, row.cancelled])).toEqual([
+        ["TOURNAMENT", 1, 0, 1, 0, 0, 0],
+        ["FUN_MATCH", 3, 1, 0, 1, 1, 1]
+      ]);
+      expect(view?.finance).toMatchObject({ verifiedIdr: 300000, verifiedCount: 2, pendingIdr: 350000, pendingCount: 1, refundIdr: 150000, refundCount: 1, netIdr: 150000 });
+      expect(view?.finance.byCategory).toEqual([
+        { type: "TOURNAMENT", title: "Mini Tournament", count: 0, amountIdr: 0 },
+        { type: "FUN_MATCH", title: "Fun Match", count: 2, amountIdr: 300000 }
+      ]);
+      const row = view?.participants.find((item) => item.publicRef === attended.view.publicRef);
+      expect(row).toMatchObject({ stage: "CHECKED_IN", checkInBy: adminEmail, verifiedBy: adminEmail, refundToHandle: false });
+      expect(view?.participants.find((item) => item.publicRef === refund.view.publicRef)).toMatchObject({ stage: "CANCELLED", refundToHandle: true });
+      expect(view?.benefits.summary).toEqual([{ benefit: "Jersey Eksklusif", participants: 1, guests: 1, quantity: 2 }]);
+      expect(view?.guests).toMatchObject({ total: 1, checkedIn: 1 });
+
+      const finance = await reports.csv("finance");
+      expect(finance?.split("\r\n")[0]).toContain("No. registrasi;Kategori");
+      expect(finance).toContain(refund.view.publicRef);
+      expect(finance).not.toContain("r-hadir@example.test"); // the finance sheet carries no participant emails
+      expect(finance).toContain("Lunas (terverifikasi)");
+      const guestCsv = await reports.csv("guests");
+      expect(guestCsv).toContain("'=Tamu Laporan");
+
+      const audit = new PrismaAuditRecorder(db);
+      const app = createApp(readConfig({ NODE_ENV: "test", FRONTEND_ORIGIN: ORIGIN }), {
+        auth: { authService: new AuthService({ repository: new PrismaAuthRepository(db), sessionSecret: SECRET }), audit, sessionSecret: SECRET },
+        reports
+      });
+      expect((await request(app).get("/api/v1/admin/reports")).status).toBe(401);
+      const scanner = request.agent(app);
+      await scanner.post("/api/v1/admin/auth/login").set("Origin", ORIGIN).send({ email: scannerEmail, password });
+      expect((await scanner.get("/api/v1/admin/reports/finance.csv")).status).toBe(403);
+      const admin = request.agent(app);
+      await admin.post("/api/v1/admin/auth/login").set("Origin", ORIGIN).send({ email: adminEmail, password });
+      const json = await admin.get("/api/v1/admin/reports");
+      expect(json.status).toBe(200);
+      expect(json.headers["cache-control"]).toBe("no-store");
+      const csv = await admin.get("/api/v1/admin/reports/participants.csv");
+      expect(csv.status).toBe(200);
+      expect(csv.headers["content-type"]).toContain("text/csv");
+      expect(csv.headers["content-disposition"]).toMatch(/attachment; filename="laporan-participants-\d{4}-\d{2}-\d{2}\.csv"/);
+      expect((await admin.get("/api/v1/admin/reports/rahasia.csv")).status).toBe(422);
+      expect(await db.auditLog.count({ where: { actorId: adminId, eventType: "REPORT_EXPORTED", entityId: "participants" } })).toBeGreaterThanOrEqual(1);
+    } finally {
+      await db.benefitRedemption.deleteMany({ where: { OR: [{ registrationId: attendedId }, { guestId: guest.guest.id }] } });
+    }
   });
 
   it("HTTP: scanner role scans and confirms but cannot open participant data; admin can", async () => {
@@ -384,7 +534,7 @@ describe.skipIf(!url)("scanner check-in and participant admin (test database)", 
     expect(full?.full?.registrations).toEqual({ total: 3, awaitingPayment: 1, awaitingReview: 1, confirmed: 1 });
     expect(full?.full?.categories.map((row) => [row.type, row.confirmed, row.held, row.remaining])).toEqual([
       ["TOURNAMENT", 0, 1, 3],
-      ["FUN_MATCH", 1, 1, 8]
+      ["FUN_MATCH", 1, 0, 9]
     ]);
     expect(full?.full?.tickets).toMatchObject({ issued: 1, undelivered: 0 });
     expect(full?.full?.recent).toHaveLength(3);

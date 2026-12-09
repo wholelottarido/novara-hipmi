@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { readConfig } from "../src/config.js";
 import { AllowlistTransport, FileSinkTransport, transportFromConfig, type MailMessage, type MailTransport } from "../src/modules/email/mail-transport.js";
 import { sanitizeError } from "../src/modules/email/outbox-worker.js";
 
@@ -39,6 +40,18 @@ describe("mail transports", () => {
     await transport.send(message("owner@example.test"));
     await transport.send(message("peserta@example.test"));
     expect(sent).toEqual(["real:owner@example.test", "preview:peserta@example.test"]);
+    // Several recipients (organizer notice): real only when every address is allowlisted.
+    const both = new AllowlistTransport(real, preview, ["owner@example.test", "panitia@example.test"]);
+    sent.length = 0;
+    await both.send(message("owner@example.test, panitia@example.test"));
+    await both.send(message("owner@example.test, orang-lain@example.test"));
+    expect(sent).toEqual(["real:owner@example.test, panitia@example.test", "preview:owner@example.test, orang-lain@example.test"]);
+  });
+
+  it("reads ADMIN_NOTIFY_EMAILS as a normalized list and refuses invalid addresses", () => {
+    expect(readConfig({ NODE_ENV: "test", ADMIN_NOTIFY_EMAILS: " Panitia@Example.test , kedua@example.test ," }).ADMIN_NOTIFY_EMAILS).toEqual(["panitia@example.test", "kedua@example.test"]);
+    expect(readConfig({ NODE_ENV: "test" }).ADMIN_NOTIFY_EMAILS).toEqual([]);
+    expect(() => readConfig({ NODE_ENV: "test", ADMIN_NOTIFY_EMAILS: "bukan-email" })).toThrow();
   });
 
   it("refuses unsafe configurations", () => {

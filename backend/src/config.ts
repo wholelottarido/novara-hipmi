@@ -36,6 +36,15 @@ const envSchema = z.object({
    */
   EMAIL_DEV_ALLOWLIST: optionalString,
   EMAIL_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(15),
+  /**
+   * Organizer addresses notified when a transfer proof is uploaded (OWN-1209-2), comma-separated. Empty = no
+   * notification. Kept in the private env, never in Git.
+   */
+  ADMIN_NOTIFY_EMAILS: z
+    .string()
+    .optional()
+    .transform((value) => (value ?? "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean))
+    .pipe(z.array(z.email("ADMIN_NOTIFY_EMAILS berisi alamat email yang tidak valid.")).max(10)),
   /** Public site address used in email links (defaults to FRONTEND_ORIGIN). */
   PUBLIC_SITE_URL: optionalString,
   /** Private, non-public directory for payment proofs (persistent volume in production). */

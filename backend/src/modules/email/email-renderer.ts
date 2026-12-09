@@ -133,7 +133,13 @@ const lookupHint = (publicRef: string) =>
 export class EmailRenderer {
   constructor(
     private readonly db: Database,
-    private readonly options: { siteUrl: string; accessTokenFor: (idempotencyKey: string) => string; tickets: TicketCrypto }
+    private readonly options: {
+      siteUrl: string;
+      accessTokenFor: (idempotencyKey: string) => string;
+      tickets: TicketCrypto;
+      /** Organizer addresses for ADMIN_PAYMENT_NOTIFICATION (OWN-1209-2). */
+      adminNotifyEmails?: string[];
+    }
   ) {}
 
   async render(row: { id: string; kind: string; registrationId: string | null; guestId: string | null }): Promise<RenderResult> {
@@ -154,6 +160,8 @@ export class EmailRenderer {
         email: true,
         contactName: true,
         teamName: true,
+        delegationType: true,
+        institution: true,
         idempotencyKey: true,
         priceSnapshotIdr: true,
         reservationExpiresAt: true,
@@ -164,7 +172,7 @@ export class EmailRenderer {
         paymentAttempts: {
           orderBy: { createdAt: "desc" },
           take: 1,
-          select: { status: true, amountIdr: true, proofs: { orderBy: { version: "desc" }, take: 1, select: { status: true, rejectionReason: true } } }
+          select: { status: true, amountIdr: true, proofs: { orderBy: { version: "desc" }, take: 1, select: { status: true, rejectionReason: true, version: true, uploadedAt: true } } }
         }
       }
     });
@@ -181,6 +189,40 @@ export class EmailRenderer {
       [registration.teamName ? "Tim" : "Nama", escapeHtml(holder)]
     ];
 
+    if (row.kind === "ADMIN_PAYMENT_NOTIFICATION") {
+      const recipients = this.options.adminNotifyEmails ?? [];
+      if (recipients.length === 0) return { skip: "ADMIN_NOTIFY_EMAILS belum diisi" };
+      const attempt = registration.paymentAttempts[0];
+      const proof = attempt?.proofs[0];
+      // Reviewed before the worker got to it: nothing left for the organizers to do.
+      if (!attempt || attempt.status !== "PENDING_VERIFICATION" || proof?.status !== "PENDING") return { skip: "bukti sudah ditinjau" };
+      const delegation = registration.delegationType === "HIPMI_PT" ? "HIPMI PT UNJ" : "Eksternal";
+      const adminLink = `${this.options.siteUrl.replace(/\/$/, "")}/admin/payments`;
+      return {
+        message: {
+          to: recipients.join(", "),
+          reference,
+          subject: `Bukti transfer masuk — ${registration.publicRef} (${registration.category.title})`,
+          html: layout({
+            preheader: `${rupiah(attempt.amountIdr)} menunggu verifikasi panitia.`,
+            eyebrow: "Notifikasi panitia",
+            headline: "Bukti transfer masuk.",
+            intro: "Ada bukti transfer baru yang menunggu verifikasi. Cocokkan dengan mutasi rekening/QRIS sebelum menyetujui.",
+            rows: [
+              ...baseRows,
+              ["Delegasi", escapeHtml(registration.institution ? `${delegation} · ${registration.institution}` : delegation)],
+              ["Nominal", `<span style="font:900 20px/1 ${DISPLAY};color:#233bc5">${rupiah(attempt.amountIdr)}</span>`],
+              ["Unggahan", `Bukti ke-${proof.version} · ${escapeHtml(wib(proof.uploadedAt))}`]
+            ],
+            button: { label: "Buka verifikasi pembayaran", href: adminLink },
+            footer: "Email otomatis untuk panitia. File bukti tidak dilampirkan; buka menu Pembayaran di admin (perlu login)."
+          }),
+          text: `Bukti transfer masuk: ${registration.publicRef} (${registration.category.title}), ${rupiah(attempt.amountIdr)}, bukti ke-${proof.version}. Verifikasi: ${adminLink}`,
+          attachments: []
+        }
+      };
+    }
+
     if (row.kind === "REGISTRATION_CONFIRMATION") {
       const deadline = registration.reservationExpiresAt;
       const amounts = registrationAmounts(registration.priceSnapshotIdr, registration.paymentAttempts[0]?.amountIdr);
@@ -193,10 +235,10 @@ export class EmailRenderer {
           reference,
           subject: `Pendaftaran ${registration.publicRef} diterima — selesaikan pembayaran`,
           html: layout({
-            preheader: `Slot ditahan sampai ${deadline ? wib(deadline) : "batas waktu"}.`,
+            preheader: `Selesaikan pembayaran sebelum ${deadline ? wib(deadline) : "batas waktu"}.`,
             eyebrow: "Pendaftaran diterima",
-            headline: "Slot kamu aman.",
-            intro: `Halo ${escapeHtml(registration.contactName)}, slot untuk <b>${escapeHtml(registration.event.title)}</b> sudah kami tahan. Selesaikan pembayaran agar slot tidak dilepas.<br><br><b>Syarat:</b> follow Instagram ${FOLLOW_ACCOUNTS.map((account) => `<a href="${account.url}" style="color:#233bc5">${account.handle}</a>`).join(" dan ")}, lalu unggah screenshot-nya di halaman status sebelum mengunggah bukti transfer.`,
+            headline: "Satu langkah lagi.",
+            intro: `Halo ${escapeHtml(registration.contactName)}, pendaftaranmu untuk <b>${escapeHtml(registration.event.title)}</b> sudah kami terima. Slot baru menjadi milikmu setelah bukti transfer diunggah, jadi selesaikan pembayaran secepatnya sebelum batas waktu.<br><br><b>Syarat:</b> follow Instagram ${FOLLOW_ACCOUNTS.map((account) => `<a href="${account.url}" style="color:#233bc5">${account.handle}</a>`).join(" dan ")}, lalu unggah screenshot-nya di halaman status sebelum mengunggah bukti transfer.`,
             rows: [
               ...baseRows,
               ...feeRows,
@@ -205,9 +247,9 @@ export class EmailRenderer {
               ...scheduleRows(schedule, { meeting: true })
             ],
             button: { label: "Lihat instruksi & unggah bukti", href: link },
-            footer: lookupHint(registration.publicRef)
+            footer: `${lookupHint(registration.publicRef)}<br><br>Email ini masuk folder Spam? Tandai <b>Bukan spam</b> agar email tiket QR nanti masuk ke Kotak Masuk.`
           }),
-          text: `Pendaftaran ${registration.publicRef} diterima. Total ${rupiah(amounts.amountIdr)}${amounts.adminFeeIdr > 0 ? ` (tiket ${rupiah(amounts.ticketPriceIdr)} + biaya admin ${rupiah(amounts.adminFeeIdr)})` : ""}. Bayar sebelum ${deadline ? wib(deadline) : "-"}. ${scheduleLine(schedule, { meeting: true })} Instruksi & unggah bukti: ${link}`,
+          text: `Pendaftaran ${registration.publicRef} diterima. Total ${rupiah(amounts.amountIdr)}${amounts.adminFeeIdr > 0 ? ` (tiket ${rupiah(amounts.ticketPriceIdr)} + biaya admin ${rupiah(amounts.adminFeeIdr)})` : ""}. Bayar sebelum ${deadline ? wib(deadline) : "-"}. ${scheduleLine(schedule, { meeting: true })} Instruksi & unggah bukti: ${link} Bila email ini masuk Spam, tandai Bukan spam agar email tiket masuk ke Kotak Masuk.`,
           attachments: []
         }
       };

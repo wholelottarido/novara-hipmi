@@ -1,6 +1,6 @@
 import type { AdminRole } from "@hipmi/contracts";
 
-export type AdminNavKey = "overview" | "participants" | "payments" | "tickets" | "scanner" | "guests" | "event-settings" | "payment-method";
+export type AdminNavKey = "overview" | "participants" | "payments" | "tickets" | "scanner" | "guests" | "reports" | "event-settings" | "payment-method";
 
 export interface AdminNavItem {
   key: AdminNavKey;
@@ -20,6 +20,7 @@ const ITEMS: AdminNavItem[] = [
   { key: "tickets", label: "Tiket", href: "/admin/tickets", managerOnly: true },
   { key: "scanner", label: "Scanner check-in", href: "/admin/scanner" },
   { key: "guests", label: "Guest list", href: "/admin/guests" },
+  { key: "reports", label: "Laporan", href: "/admin/reports", managerOnly: true },
   { key: "event-settings", label: "Pengaturan acara", href: "/admin/settings/event", managerOnly: true },
   { key: "payment-method", label: "Metode pembayaran", href: "/admin/settings/payment", developerOnly: true }
 ];

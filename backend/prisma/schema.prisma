@@ -75,6 +75,8 @@ enum EmailKind {
   TICKET_DELIVERY
   TICKET_RESEND
   GUEST_INVITATION
+  /// Organizer notice: a transfer proof was uploaded (sent to ADMIN_NOTIFY_EMAILS, not to the participant).
+  ADMIN_PAYMENT_NOTIFICATION
 }
 
 enum OutboxStatus {
