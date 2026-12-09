@@ -637,6 +637,12 @@ Langkah (owner, dari **Console service `backend`**; role runtime cukup, password
 
 Jika Console tidak interaktif, tambahkan `PURGE_CONFIRM="HAPUS <n> PESERTA <m> TAMU"`. Alasan audit bawaan bisa diganti lewat `PURGE_REASON="..."`.
 
+**Alternatif tanpa deploy backend (SQL langsung, 2026-12-09):**
+- Gunakan `backend/prisma/purge-participants.sql`, dijalankan di Console service `postgres` dengan `psql -U ridho -d novara_hipmi` setelah backup.
+- Bagian 1 adalah pratinjau. Bagian 2 adalah satu transaksi: lock tabel, catat audit `PARTICIPANT_DATA_PURGED` (jumlah data), hapus anak → induk, lalu tampilkan pengecekan. Perubahan baru permanen setelah owner mengetik `COMMIT;`; bila ada yang janggal, ketik `ROLLBACK;`.
+- SQL ini tidak menghapus file bukti di `PRIVATE_UPLOAD_DIR`. Setelah COMMIT, file di subfolder `proofs/` dan `follows/` tidak lagi dirujuk siapa pun; hapus lewat Console `backend` bila perlu. Folder `qris/` jangan disentuh.
+- Diuji di DB test lokal dengan ROLLBACK: semua data peserta 0, konfigurasi tetap, audit tercatat, rollback memulihkan semuanya.
+
 ## Catatan backend untuk launch (dicatat 2026-12-07, belum dideploy)
 
 Belum ada service backend di EasyPanel. Saat backend dibuat nanti (F12-T01), selain `DATABASE_URL` dan `SESSION_SECRET` wajib:

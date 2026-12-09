@@ -21,6 +21,7 @@
   - Pratinjau secara default; hapus hanya dengan `PURGE_EXECUTE=1` + frasa jumlah.
   - Tes 123/123, lint + tsc OK.
   - Cara pakai: DEPLOYMENT_GUIDE "Reset data peserta & tamu sebelum launch". Dijalankan owner setelah backup; ikut deploy backend yang sama dengan pengisian `ADMIN_NOTIFY_EMAILS`.
+  - Deploy backend commit `ff68d7d` gagal 08:23 UTC (`frontend grpc server closed unexpectedly`; dugaan RAM habis). Owner memilih jalur SQL langsung: `backend/prisma/purge-participants.sql` (psql di Console `postgres`; COMMIT manual). Sudah diuji di DB test dengan ROLLBACK.
 - Tunnel dev pulih 2026-12-09 (IP postgres 172.18.0.5 di VPS + `~/.ssh/config`; helper `started`, Prisma terhubung ke `novara_hipmi_dev`). Migration `20261209020000_admin_payment_notification` diterapkan ke DB dev 2026-12-09 (izin owner); schema dev up to date.
 - Batasan: penukaran benefit belum punya alur/UI, jadi rekap benefit di laporan kosong sampai fitur itu ada.
 - Tindakan berikutnya: owner commit/push → tambah `ADMIN_NOTIFY_EMAILS` di env backend EasyPanel → `db:deploy` production → deploy backend → deploy frontend → uji pendaftaran (TEST) + unggah bukti + cek email panitia, lalu hapus data uji lewat fitur OWN-1208-1.
